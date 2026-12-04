@@ -121,15 +121,23 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
+    // Async save dialogs queue the command that writes the chosen path here; the sheet drains it
+    // each frame (`control::poll`), off the ArkTS main thread that must stay free for the dialog.
+    let (control_tx, control_rx) = std::sync::mpsc::channel();
     eframe::run_native(
         "Gridrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
-            let services = services::build(&ability, &grants, &cc.egui_ctx);
+            let services = services::build(&ability, &grants, control_tx, &cc.egui_ctx);
             let mut sheet = SheetApp::new(gridcraft_engine::Session::new(), services);
+            sheet.control_rx = Some(control_rx);
             load_prefs(&mut sheet, &directory);
             sheet.backstage = Some(gridcraft_ui_egui::backstage::Backstage::new(gridcraft_ui_egui::backstage::Page::Home));
             gridcraft_ui_egui::fonts::start_scan();

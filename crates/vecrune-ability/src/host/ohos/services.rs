@@ -91,6 +91,13 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<Grants>, directory: &Path, c
             attribution: "Vecrune is an independent HarmonyOS adaptation of VectorCraft. MIT OR Apache-2.0. Upstream contributors retain their copyrights. Fonts: Source Sans 3, Inter, JetBrains Mono (OFL). Icons: Lucide (ISC).",
         }),
         start_pick: Some(files::start_pick(ability.clone(), grants.clone(), ctx.clone(), errors.clone())),
+        // `picks::can` gates every dialog on these synchronous callbacks, while the dialog itself
+        // runs off the UI thread through `start_pick`. Without them Save As, Export, Folder and
+        // Relink silently cancel; they are only a capability marker here.
+        pick_open: Some(Box::new(|_| None)),
+        pick_open_multi: Some(Box::new(Vec::<String>::new)),
+        pick_save: Some(Box::new(|_| None)),
+        pick_folder: Some(Box::new(|| None)),
         dialogs_are_sheets: true,
         open_async: Some(open_async),
         inbox: Some(inbox),

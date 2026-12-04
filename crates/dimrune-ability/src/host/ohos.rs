@@ -88,6 +88,9 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     install_io();
     cadcraft_engine::settings_dir::set(Some(directory.clone()));
+    let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
@@ -115,8 +118,14 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
         }
+        // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup, and the debug
+        // callback floods the log every frame (a synchronous file write plus hilog).
+        if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+            setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+        }
     }
     options.stencil_buffer = 8;
+    let (control_tx, control_rx) = std::sync::mpsc::channel();
     match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/dimrune-128.png")) {
         Ok(icon) => options.viewport = options.viewport.with_icon(icon),
         Err(error) => log::warn!("could not load Dimrune icon: {error}"),
@@ -132,12 +141,30 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     icon_png: include_bytes!("../../../../branding/dimrune-128.png"),
                     attribution: "Dimrune · 造隅。Based on CADCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
-                pick_open: None,
-                pick_save: None,
-                pick_lisp: None,
+                pick_open: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    let control = control_tx.clone();
+                    let ctx = cc.egui_ctx.clone();
+                    move |request| crate::host::files::pick_open(&ability, &grants, control.clone(), ctx.clone(), request)
+                })),
+                pick_save: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    let control = control_tx.clone();
+                    let ctx = cc.egui_ctx.clone();
+                    move |request| crate::host::files::pick_save(&ability, &grants, control.clone(), ctx.clone(), request)
+                })),
+                pick_lisp: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    let control = control_tx.clone();
+                    let ctx = cc.egui_ctx.clone();
+                    move |dir: &str| crate::host::files::pick_lisp(&ability, &grants, control.clone(), ctx.clone(), dir)
+                })),
                 no_file_system: false,
             };
-            let mut app = CadApp::new(cadcraft_engine::Session::empty(), services);
+            let mut app = CadApp::new(cadcraft_engine::Session::empty(), services).with_control(control_rx);
             if let Some(profile) = cc.storage.and_then(|storage| storage.get_string(cadcraft_ui_egui::options::PROFILE_KEY)) {
                 app.load_profile(&profile);
             }

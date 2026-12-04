@@ -1,6 +1,7 @@
 //! HarmonyOS lifecycle and services for the pinned WordCraft editor.
 #![forbid(unsafe_code)]
 
+mod files;
 mod logging;
 mod preferences;
 
@@ -21,6 +22,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&directory.join("fonts"));
     log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
+
+    let grants = Arc::new(files::Grants::new(directory.clone()));
+    grants.restore();
+    let file_ability = ability.clone();
 
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
@@ -47,6 +52,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     eframe::run_native(
@@ -61,6 +70,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     attribution: "Quilrune · 造隅。Based on WordCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 templates_dir: Some(directory.join("Templates")),
+                file_dialog: Some(files::file_dialog_service(file_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 ..Default::default()
             };
             let mut session = wordcraft_engine::Session::new(wordcraft_doc::Document::new());

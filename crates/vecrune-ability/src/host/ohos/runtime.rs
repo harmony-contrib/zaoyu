@@ -72,6 +72,10 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     // Activating saved policies must finish before recent files or a launch Want are opened.

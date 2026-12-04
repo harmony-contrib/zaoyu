@@ -71,6 +71,8 @@ fn install_panic_hook() {
     }));
 }
 
+// The only unsafe operation in this crate: the startup environment write below.
+#[allow(unsafe_code)]
 pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = install_logger();
     install_panic_hook();
@@ -89,6 +91,11 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let icon = eframe::icon_data::from_png_bytes(ICON_PNG).map_err(|error| format!("Cannot decode the Modune icon: {error}"))?;
 
+    // Settings::save writes to Settings::path(), which follows CRAFT_ANYTHING_CONFIG_DIR. Point it
+    // at the same application data directory the session uses, or saves fall back to the sandboxed
+    // user config dir and fail with EPERM.
+    // SAFETY: called on the Ability's startup thread before any other thread reads the environment.
+    unsafe { std::env::set_var("CRAFT_ANYTHING_CONFIG_DIR", &directory) };
     let mut session = craft_anything_engine::Session::isolated(&directory);
     let plugins = craft_anything_engine::plugins::install(&mut session);
     let mut layer_tools = craft_anything_ai::tools();
@@ -123,6 +130,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     eframe::run_native(

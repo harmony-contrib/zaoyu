@@ -1,7 +1,7 @@
 //! HarmonyOS host for the pinned Craft Anything application, distributed as Modune.
 //!
 //! The host supplies lifecycle, sandbox storage and branding to the upstream UI.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod logging;
 mod ohos;
