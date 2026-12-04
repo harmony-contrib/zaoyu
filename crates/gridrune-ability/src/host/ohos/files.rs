@@ -202,8 +202,28 @@ const SAVE_FILTERS: &[(&str, &str)] = &[
     ("PDF", "pdf"),
 ];
 
-pub fn pick_save(ability: &OpenHarmonyApp, grants: &Arc<Grants>, suggested: &str) -> Option<String> {
-    let (tx, rx) = std::sync::mpsc::channel();
+/// The command that writes the chosen path. The save picker's suggested name carries the
+/// intent (`Save As` suggests the workbook name, the exports suggest `.{pdf,csv,html}`).
+fn save_command(extension: &str) -> &'static str {
+    match extension {
+        "pdf" => "file.exportPdf",
+        "csv" => "file.exportCsv",
+        "html" => "file.exportHtml",
+        _ => "file.save",
+    }
+}
+
+/// Starts the system save dialog and returns at once. The egui event loop runs on the ArkTS
+/// main thread, so waiting here for the dialog (whose bridge callback also needs that thread)
+/// deadlocks and the freeze detector kills the app. When the user picks a destination, the
+/// command that would have consumed the path is queued on the engine's control channel.
+pub fn pick_save(
+    ability: &OpenHarmonyApp,
+    grants: &Arc<Grants>,
+    control: std::sync::mpsc::Sender<gridcraft_ui_egui::ControlRequest>,
+    ctx: egui::Context,
+    suggested: &str,
+) -> Option<String> {
     let ability = ability.clone();
     let grants = Arc::clone(grants);
     let suggested = Path::new(suggested);
@@ -215,6 +235,7 @@ pub fn pick_save(ability: &OpenHarmonyApp, grants: &Arc<Grants>, suggested: &str
         .unwrap_or_else(|| "xlsx".into());
     let stem = suggested.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Book1");
     let name = format!("{stem}.{extension}");
+    let command = save_command(&extension);
     task::spawn(async move {
         let result: Result<Option<String>, String> = async {
             let filters = SAVE_FILTERS
@@ -231,12 +252,17 @@ pub fn pick_save(ability: &OpenHarmonyApp, grants: &Arc<Grants>, suggested: &str
         }
         .await;
         match result {
-            Ok(path) => {
-                let _ = tx.send(path);
+            Ok(Some(path)) => {
+                let (request, _) = gridcraft_ui_egui::ControlRequest::new(
+                    "engine.execute",
+                    serde_json::json!({"command": command, "params": {"path": path}}),
+                );
+                let _ = control.send(request);
             }
+            Ok(None) => {}
             Err(error) => log::warn!("GridCraft OpenHarmony save dialog failed: {error}"),
         }
+        ctx.request_repaint();
     });
-    // Ability bridge calls run on its worker and ArkTS thread, independently of egui's thread.
-    rx.recv().ok().flatten()
+    None
 }

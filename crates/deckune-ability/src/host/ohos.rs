@@ -86,6 +86,10 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             Err(error) => log::warn!("no log file: {error}"),
         }
     }
+    let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
+
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
@@ -112,18 +116,34 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/deckune-128.png")) {
         Ok(icon) => options.viewport = options.viewport.with_icon(icon),
         Err(error) => log::warn!("could not load Deckune icon: {error}"),
     }
+    // Async pickers deliver through the inbox; async saves queue the write command here. The
+    // egui loop shares the ArkTS main thread with the bridge callbacks, so it must never wait.
+    let (control_tx, control_rx) = std::sync::mpsc::channel();
     eframe::run_native(
         "Deckune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             deckcraft_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
+            let inbox = deckcraft_ui_egui::Inbox::default();
+            let open_ability = pick_ability.clone();
+            let open_grants = Arc::clone(&grants);
+            let open_inbox = Arc::clone(&inbox);
+            let open_ctx = cc.egui_ctx.clone();
+            let save_ability = pick_ability.clone();
+            let save_grants = Arc::clone(&grants);
+            let save_control = control_tx.clone();
+            let save_ctx = cc.egui_ctx.clone();
             let services = deckcraft_ui_egui::Services {
                 branding: Some(deckcraft_ui_egui::Branding {
                     name: "Deckune",
@@ -132,9 +152,23 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 }),
                 read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
                 write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
+                open_async: Some(Box::new(move |purpose: &str, id: u64| {
+                    crate::host::files::open_async(
+                        open_ability.clone(),
+                        Arc::clone(&open_grants),
+                        Arc::clone(&open_inbox),
+                        open_ctx.clone(),
+                        purpose.to_owned(),
+                        id,
+                    );
+                })),
+                inbox: Some(inbox),
+                pick_save: Some(Box::new(move |suggested: &str| {
+                    crate::host::files::pick_save(&save_ability, &save_grants, save_control.clone(), save_ctx.clone(), suggested)
+                })),
                 ..Default::default()
             };
-            let mut app = SlideApp::new(deckcraft_engine::Session::new(), services);
+            let mut app = SlideApp::new(deckcraft_engine::Session::new(), services).with_control(control_rx);
             app.ui.brightness = deckcraft_ui_egui::theme::Brightness::Dark;
             let (ui, prefs) = deckcraft_ui_egui::settings::load(&directory);
             if let Some(ui) = ui {

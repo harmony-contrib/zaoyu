@@ -1,6 +1,7 @@
 //! HarmonyOS lifecycle and services for the pinned SoundCraft editor.
 #![forbid(unsafe_code)]
 
+mod files;
 mod logging;
 mod preferences;
 
@@ -22,6 +23,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
 
+    let grants = Arc::new(files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
@@ -47,6 +51,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     eframe::run_native(
@@ -60,9 +68,21 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     icon_png: include_bytes!("../../../branding/sonune-128.png"),
                     attribution: "Sonune · 造隅。Based on SoundCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
-                pick_open: None,
-                pick_save: None,
-                pick_folder: None,
+                pick_open: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    move |purpose: &str, exts: &[&str]| files::pick_open(&ability, &grants, purpose, exts)
+                })),
+                pick_save: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    move |purpose: &str, default: &std::path::Path| files::pick_save(&ability, &grants, purpose, default)
+                })),
+                pick_folder: Some(Box::new({
+                    let ability = pick_ability.clone();
+                    let grants = Arc::clone(&grants);
+                    move |default: &std::path::Path| files::pick_folder(&ability, &grants, default)
+                })),
             };
             let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, services);
             app.autosave_dir = Some(directory.join("Autosave"));

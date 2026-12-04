@@ -118,6 +118,22 @@ fn hooks(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Cont
     }
 }
 
+/// Whether `path` is a folder this process can actually create files in.
+fn writable_dir(path: &str) -> bool {
+    let path = std::path::Path::new(path.trim());
+    if !path.is_dir() {
+        return false;
+    }
+    let probe = path.join(".cliprune-write-test");
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 fn local_offset(unix_seconds: i64) -> i32 {
     chrono::DateTime::from_timestamp(unix_seconds, 0).map_or(0, |time| time.with_timezone(&chrono::Local).offset().local_minus_utc())
 }
@@ -174,6 +190,10 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
         if std::env::var_os("WGPU_BACKEND").is_none() {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+            // Huawei Maleoon GLES drivers can corrupt their stack in glPopDebugGroup.
+            if std::env::var_os("WGPU_GL_DEBUG_FNS").is_none() {
+                setup.instance_descriptor.backend_options.gl.debug_fns = eframe::wgpu::GlDebugFns::Disabled;
+            }
         }
     }
     eframe::run_native(
@@ -199,6 +219,25 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 log::warn!("Cannot open demo project: {error}");
             }
             let mut app = FilmcraftApp::new(session);
+            // FilmCraft defaults the export folder to the OS home, which is not writable in the
+            // HarmonyOS sandbox (and often does not exist): exports then fail silently. Use a
+            // writable folder inside the app's data directory unless the saved one works.
+            let exports = directory.join("exports");
+            let _ = std::fs::create_dir_all(&exports);
+            if !writable_dir(&app.ui.export.location) {
+                app.ui.export.location = exports.to_string_lossy().into_owned();
+            }
+            // Quick Export keeps a full file path; a stale one from the unwritable home must go too.
+            let quick = app.ui.export.quick_path.trim().to_owned();
+            let quick_dir = if quick.ends_with(['/', '\\']) {
+                quick.clone()
+            } else {
+                std::path::Path::new(&quick).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default()
+            };
+            if quick.is_empty() || !writable_dir(&quick_dir) {
+                app.ui.export.quick_path = format!("{}/", exports.to_string_lossy());
+            }
+            log::info!("Cliprune export folder: {}", app.ui.export.location);
             let (error_tx, errors) = mpsc::channel();
             app.hooks = hooks(&ability, &grants, &cc.egui_ctx, &error_tx);
             if let Some(error) = persistence_error.or(startup_error) {
@@ -210,7 +249,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 app.set_wgpu(state);
             }
             log::info!("Cliprune OpenHarmony editor ready");
-            Ok(Box::new(OhosApp { app, grants, events, errors, error_tx, failure: None }))
+            Ok(Box::new(OhosApp { app, grants, events, errors, error_tx, failure: None, reported_jobs: Default::default() }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -223,6 +262,7 @@ struct OhosApp {
     errors: mpsc::Receiver<String>,
     error_tx: mpsc::Sender<String>,
     failure: Option<String>,
+    reported_jobs: std::collections::HashSet<u64>,
 }
 
 impl OhosApp {
@@ -260,6 +300,34 @@ impl OhosApp {
                         }
                     }
                     Err(error) => self.app.ui.status = error,
+                }
+            }
+        }
+        self.report_jobs();
+    }
+
+    /// FilmCraft keeps a finished job's error in `job.result` but only shows it for preview
+    /// renders, so a failed export looks like nothing happened. Surface it once per job.
+    fn report_jobs(&mut self) {
+        use std::sync::atomic::Ordering;
+        for job in &self.app.session.jobs {
+            if !job.progress.finished.load(Ordering::Relaxed) {
+                continue;
+            }
+            let result = job.result.lock().unwrap_or_else(|error| error.into_inner()).clone();
+            let Some(result) = result else { continue };
+            if !self.reported_jobs.insert(job.id) {
+                continue;
+            }
+            match result {
+                Ok(report) => {
+                    if job.label.starts_with("Export") || job.label.starts_with("Quick Export") {
+                        log::info!("{} wrote {} ({} bytes)", job.label, report.path, report.bytes);
+                    }
+                }
+                Err(error) => {
+                    log::error!("{} failed: {error}", job.label);
+                    self.app.ui.status = format!("{} failed: {error}", job.label);
                 }
             }
         }
