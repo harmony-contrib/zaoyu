@@ -4,6 +4,7 @@ import { AppItem, APPS } from '../catalog';
 interface SuiteMeta {
   id: string;
   upstream: string;
+  symbol: string;
   tagline: string;
   blurb: string;
   color: string;
@@ -14,10 +15,11 @@ interface SuiteMeta {
 const DEFAULT_META: SuiteMeta = {
   id: 'default',
   upstream: 'ArtCraft',
+  symbol: '白泽',
   tagline: 'Creative suite · 造隅创意套件',
   blurb: 'Native OpenHarmony creative application powered by Rust and wgpu.',
-  color: '#2D81FF',
-  inkDark: '#74AAFF',
+  color: '#244D4A',
+  inkDark: '#8CC4BF',
   icon: $r('app.media.app_icon')
 };
 
@@ -25,154 +27,171 @@ const SUITE_META: SuiteMeta[] = [
   {
     id: 'pixrune',
     upstream: 'PhotoCraft',
-    tagline: 'Image editing · 图像编辑与修图',
+    symbol: '凤凰',
+    tagline: 'Image editing · 图像编辑、图层与基础修图',
     blurb: 'Layers, masks, non-destructive adjustments, retouching and RAW photo workflow.',
-    color: '#2F7BF5',
-    inkDark: '#7FB0FF',
+    color: '#0C7E86',
+    inkDark: '#5BC8D0',
     icon: $r('app.media.pixrune_icon')
   },
   {
     id: 'vecrune',
     upstream: 'VectorCraft',
-    tagline: 'Vector illustration · 矢量插画与图形',
+    symbol: '应龙',
+    tagline: 'Vector illustration · 矢量绘图与插画',
     blurb: 'Pen and bezier tools, boolean path operations, multi-artboard layout and crisp SVG/PDF export.',
-    color: '#E8573F',
-    inkDark: '#FF8A70',
+    color: '#4F668F',
+    inkDark: '#8FA9D6',
     icon: $r('app.media.vecrune_icon')
   },
   {
     id: 'cliprune',
     upstream: 'FilmCraft',
-    tagline: 'Video editing, color & sound · 视频剪辑与调色',
+    symbol: '驳',
+    tagline: 'Video editing, color & sound · 视频剪辑与时间线编辑',
     blurb: 'Multi-track timeline editing, node/wheel color grading, keyframe effects and audio mixing.',
-    color: '#8B5CF6',
-    inkDark: '#B69CFF',
+    color: '#C57738',
+    inkDark: '#E8A46B',
     icon: $r('app.media.cliprune_icon')
   },
   {
     id: 'lutrune',
     upstream: 'LightCraft',
-    tagline: 'Photo library & raw develop · 照片图库与显影',
+    symbol: '金乌',
+    tagline: 'Photo library & raw develop · 照片管理与 RAW 调色',
     blurb: 'Catalog organization, star/color ratings, non-destructive RAW development and film presets.',
-    color: '#F2A516',
-    inkDark: '#FFC14D',
+    color: '#176359',
+    inkDark: '#5EBAA9',
     icon: $r('app.media.lutrune_icon')
   },
   {
     id: 'pagrune',
     upstream: 'PDFCraft',
-    tagline: 'PDF reading & markup · PDF 阅读、整理与批注',
+    symbol: 'PDF 页面与书签',
+    tagline: 'PDF reading & markup · PDF 阅读、整理与编辑',
     blurb: 'Fast PDF viewing, highlights and annotations, page organization, signing and redaction.',
-    color: '#E8204F',
-    inkDark: '#F23A62',
+    color: '#9E3946',
+    inkDark: '#DF7B88',
     icon: $r('app.media.pagrune_icon')
   },
   {
     id: 'motrune',
     upstream: 'EffectCraft',
+    symbol: '毕方',
     tagline: 'Motion graphics & VFX · 动态图形与视觉特效',
     blurb: 'Keyframe graph animation, procedural effects, 2D/3D layer compositing and motion design.',
-    color: '#E0368F',
-    inkDark: '#FF7AB8',
+    color: '#535398',
+    inkDark: '#9898DE',
     icon: $r('app.media.motrune_icon')
   },
   {
     id: 'layrune',
     upstream: 'DesignCraft',
+    symbol: '麒麟',
     tagline: 'Page layout & publishing · 页面排版与出版设计',
     blurb: 'Master pages, baseline grids, linked text frames, typography styles and preflight print export.',
-    color: '#7BB51C',
-    inkDark: '#A6E04A',
+    color: '#62708C',
+    inkDark: '#9FB0D1',
     icon: $r('app.media.layrune_icon')
   },
   {
     id: 'framune',
     upstream: 'FigCraft',
-    tagline: 'Interface design & prototyping · 界面设计与原型',
+    symbol: '旋龟',
+    tagline: 'Interface design & prototyping · 界面设计与交互原型',
     blurb: 'Auto-layout frames, reusable components, design tokens, interactive flows and vector canvas.',
-    color: '#02DA96',
-    inkDark: '#4FE8B6',
+    color: '#A74C57',
+    inkDark: '#E08893',
     icon: $r('app.media.framune_icon')
   },
   {
     id: 'texune',
     upstream: 'TextureCraft',
-    tagline: '3D texture painting · 3D 纹理绘制与烘焙',
+    symbol: '狰',
+    tagline: '3D texture painting · 三维模型纹理绘制',
     blurb: 'Real-time PBR viewport painting, smart materials, procedural masks and multi-channel map export.',
-    color: '#C2672B',
-    inkDark: '#E58A4E',
+    color: '#7C624D',
+    inkDark: '#C4A58B',
     icon: $r('app.media.texune_icon')
   },
   {
     id: 'shadrune',
     upstream: 'MaterialCraft',
-    tagline: 'Procedural material authoring · 程序化材质节点',
+    symbol: '辟邪',
+    tagline: 'Procedural material authoring · 节点式程序化材质制作',
     blurb: 'Node-based procedural noises, patterns and filters compiling live into PBR texture maps.',
-    color: '#58A83E',
-    inkDark: '#7CD662',
+    color: '#7D598A',
+    inkDark: '#BE96CC',
     icon: $r('app.media.shadrune_icon')
   },
   {
     id: 'quilrune',
     upstream: 'WordCraft',
-    tagline: 'Writing & document design · 文档写作与版式',
+    symbol: '文档与钢笔',
+    tagline: 'Writing & document design · 文档写作与文字处理',
     blurb: 'Structured long-form writing, styles, tables, footnotes, track changes and print-ready pages.',
-    color: '#3F5FE0',
-    inkDark: '#8EA2FF',
+    color: '#296C98',
+    inkDark: '#6EB2DE',
     icon: $r('app.media.quilrune_icon')
   },
   {
     id: 'sonune',
     upstream: 'SoundCraft',
-    tagline: 'Audio recording & mixing · 音频录制、剪辑与混音',
+    symbol: '谛听',
+    tagline: 'Audio recording & mixing · 录音、音频编辑与混音',
     blurb: 'Waveform and spectral editing, multi-track arrangement, real-time EQ/dynamics and mastering.',
-    color: '#1FA5C9',
-    inkDark: '#5FD0EE',
+    color: '#3E6479',
+    inkDark: '#7FAAC2',
     icon: $r('app.media.sonune_icon')
   },
   {
     id: 'deckune',
     upstream: 'DeckCraft',
-    tagline: 'Presentations & slide shows · 演示文稿与幻灯片',
+    symbol: '幻灯片与图表',
+    tagline: 'Presentations & slide shows · 幻灯片制作与演示',
     blurb: 'Slide masters, built-in themes, speaker notes, vector diagrams and smooth transitions.',
-    color: '#F07A1E',
-    inkDark: '#FFA060',
+    color: '#BB7334',
+    inkDark: '#E6A367',
     icon: $r('app.media.deckune_icon')
   },
   {
     id: 'dimrune',
     upstream: 'CADCraft',
-    tagline: 'CAD drafting & engineering · CAD 制图与工程设计',
+    symbol: '赑屃',
+    tagline: 'CAD drafting & engineering · 计算机辅助制图',
     blurb: 'Precision 2D/3D drafting, object snaps, layers, dimensions, command line and DWG/DXF support.',
-    color: '#3EA6E8',
-    inkDark: '#7CC8FF',
+    color: '#467C79',
+    inkDark: '#82BDBA',
     icon: $r('app.media.dimrune_icon')
   },
   {
     id: 'gridrune',
     upstream: 'GridCraft',
-    tagline: 'Spreadsheets & data analysis · 电子表格与数据',
+    symbol: '单元格与数据图表',
+    tagline: 'Spreadsheets & data analysis · 电子表格与数据分析',
     blurb: 'Fast formula engine, pivot tables, charts, conditional formatting and XLSX/CSV workbooks.',
-    color: '#1F9D55',
-    inkDark: '#4FD68A',
+    color: '#397A55',
+    inkDark: '#77BF96',
     icon: $r('app.media.gridrune_icon')
   },
   {
     id: 'modune',
     upstream: 'Craft Anything',
-    tagline: 'AI-assisted studio · 智能辅助创作与插件构建',
-    blurb: 'Multi-modal creative canvas with extensible plugin tools, procedural generators and automation.',
-    color: '#2B90D9',
-    inkDark: '#74C7EC',
+    symbol: '獬豸',
+    tagline: 'Software exploration & building · 软件探索与应用构建',
+    blurb: 'Find out how any software works, then craft your own with an extensible workbench.',
+    color: '#967229',
+    inkDark: '#D4AF63',
     icon: $r('app.media.modune_icon')
   },
   {
     id: 'visrune',
     upstream: 'ArtCraft Studio',
-    tagline: 'Generative visual studio · 生成式视觉创作工坊',
-    blurb: 'Infinite node and layer canvas for visual ideation, style exploration and compositing.',
-    color: '#9D50FF',
-    inkDark: '#D49BFF',
+    symbol: '鲲鹏',
+    tagline: 'Generative visual studio · AI 图像与视频创作',
+    blurb: 'Unified creative studio for AI image, video, audio and 3D stage generation.',
+    color: '#BD6E5B',
+    inkDark: '#E6A190',
     icon: $r('app.media.visrune_icon')
   }
 ];
@@ -202,6 +221,7 @@ struct Index {
         app.english.toLowerCase().includes(q) ||
         app.chinese.toLowerCase().includes(q) ||
         app.id.toLowerCase().includes(q) ||
+        meta.symbol.toLowerCase().includes(q) ||
         meta.upstream.toLowerCase().includes(q) ||
         meta.tagline.toLowerCase().includes(q) ||
         meta.blurb.toLowerCase().includes(q)
@@ -217,7 +237,13 @@ struct Index {
       moduleName: app.id,
       abilityName: 'EntryAbility'
     }).catch(() => {
-      this.message = '暂时无法打开 ' + app.english + ' (' + app.chinese + ')，请确认已安装该应用。';
+      context.startAbility({
+        bundleName: context.applicationInfo.name,
+        moduleName: app.id,
+        abilityName: 'EntryAbility'
+      }).catch(() => {
+        this.message = '暂时无法打开 ' + app.english + ' (' + app.chinese + ')，请确认已安装该应用。';
+      });
     });
   }
 
@@ -232,12 +258,12 @@ struct Index {
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor('#FFFFFF')
-      Text('造隅工坊')
+      Text('造隅工坊 · 白泽')
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
-        .fontColor('#74AAFF')
+        .fontColor('#8CC4BF')
         .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-        .backgroundColor('#1A2436')
+        .backgroundColor('#193331')
         .borderRadius(5)
       Text('17 Creative Apps · v0.21.0')
         .fontSize(12)
@@ -245,7 +271,7 @@ struct Index {
 
       Blank()
 
-      TextInput({ placeholder: '搜索应用 (名称 / 功能 / 原型)…', text: this.query })
+      TextInput({ placeholder: '搜索应用 (名称 / 异兽 / 功能 / 原型)…', text: this.query })
         .placeholderColor('#686B73')
         .fontColor('#F2F1EE')
         .fontSize(13)
@@ -312,7 +338,7 @@ struct Index {
           .fontSize(11)
           .fontColor('#7A7E87')
         Blank()
-        Text(app.chinese)
+        Text(app.chinese + ' · ' + this.metaFor(app.id).symbol)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
           .fontColor('#B8BBC2')
@@ -413,7 +439,7 @@ struct Index {
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
             .fontColor('#FFFFFF')
-          Text(app.chinese)
+          Text(app.chinese + ' · ' + this.metaFor(app.id).symbol)
             .fontSize(13)
             .fontColor('#B8BBC2')
           Text(this.metaFor(app.id).upstream)

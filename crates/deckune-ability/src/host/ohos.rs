@@ -87,7 +87,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
     let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
+        openharmony_app: Some(ability.clone()),
         viewport: egui::ViewportBuilder::default()
             .with_title("Deckune")
             .with_app_id("com.richerfu.deckune")
@@ -123,26 +123,19 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
-            deckcraft_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
             let services = deckcraft_ui_egui::Services {
                 branding: Some(deckcraft_ui_egui::Branding {
                     name: "Deckune",
                     icon_png: include_bytes!("../../../../branding/deckune-128.png"),
                     attribution: "Deckune · 造隅。Based on DeckCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
+                initial_brightness: Some(deckcraft_ui_egui::theme::Brightness::Dark),
+                save_dialog: Some(Box::new(move |name| save_dialog(&ability, name))),
                 read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
                 write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
                 ..Default::default()
             };
-            let mut app = SlideApp::new(deckcraft_engine::Session::new(), services);
-            app.ui.brightness = deckcraft_ui_egui::theme::Brightness::Dark;
-            let (ui, prefs) = deckcraft_ui_egui::settings::load(&directory);
-            if let Some(ui) = ui {
-                app.ui = ui;
-            }
-            if let Some(prefs) = prefs {
-                app.session.prefs = prefs;
-            }
+            let mut app = SlideApp::new_embedded(&cc.egui_ctx, &directory, services)?;
             app.session.recovery_dir = Some(directory.join("recovery"));
             match app.session.execute("file.recovery.open", &serde_json::json!({})) {
                 Ok(value) => {
@@ -154,7 +147,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             }
             app.open_backstage(deckcraft_ui_egui::backstage::Page::Home);
             log::info!("Deckune OpenHarmony workbench ready");
-            Ok(Box::new(App { app, directory }))
+            Ok(Box::new(App { app }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -162,7 +155,6 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
 
 struct App {
     app: SlideApp,
-    directory: PathBuf,
 }
 
 impl eframe::App for App {
@@ -179,10 +171,33 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, _storage: &mut dyn eframe::Storage) {
-        deckcraft_ui_egui::settings::save(&self.directory, &self.app.ui, &self.app.session.prefs);
+        if let Err(error) = self.app.flush_settings() {
+            log::warn!("Could not save Deckune settings: {error}");
+        }
     }
 
     fn on_exit(&mut self) {
-        deckcraft_ui_egui::settings::save(&self.directory, &self.app.ui, &self.app.session.prefs);
+        self.app.leave();
     }
+}
+
+fn save_dialog(ability: &OpenHarmonyApp, suggested: &str) -> std::sync::mpsc::Receiver<deckcraft_ui_egui::SaveDialogAnswer> {
+    use winit::platform::ohos::{
+        file_access,
+        plugins::files::{FileDialogOptions, FilesExt as _},
+        task,
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let options = FileDialogOptions::new("save-file").suggested_name(suggested.to_owned());
+    let ability = ability.clone();
+    task::spawn(async move {
+        let answer = async {
+            let selection = ability.show_file_dialog(options).await.map_err(|e| e.to_string())?;
+            let paths = file_access::persist_paths(&selection.files, true)?;
+            Ok(paths.first().map(|path| path.to_string_lossy().into_owned()))
+        }
+        .await;
+        let _ = tx.send(answer);
+    });
+    rx
 }

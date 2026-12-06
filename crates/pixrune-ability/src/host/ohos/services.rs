@@ -1,7 +1,6 @@
 //! OpenHarmony `photocraft_ui_egui::Services` construction.
 
 use openharmony_ability::OpenHarmonyApp;
-use photocraft_codecs::{ChannelLayout, EncodeOptions, Image};
 use photocraft_doc::Document;
 use photocraft_format::RecoveryStore;
 use photocraft_ui_egui::{Recoverable, Services};
@@ -19,16 +18,8 @@ use winit::platform::ohos::{
 
 const ENCODE_SHARE: f32 = 0.85;
 
-pub fn prefs_file(directory: &Path) -> PathBuf {
-    directory.join("preferences.json")
-}
-
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     photocraft_format::atomic_write(path, bytes).map_err(|e| e.to_string())
-}
-
-fn write_atomic_progress(path: &Path, bytes: &[u8], progress: &dyn Fn(f32)) -> Result<(), String> {
-    photocraft_format::atomic_write_progress(path, bytes, progress).map_err(|e| e.to_string())
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -75,7 +66,7 @@ fn save_through(
     path: &str,
     settings: &photocraft_ui_egui::ExportSettings,
     ctl: &photocraft_ui_egui::jobs_ui::SaveCtl,
-    write: impl Fn(&str, &[u8], &dyn Fn(f32)) -> Result<(), String>,
+    write: impl Fn(&str, &photocraft_io::Encoded, &dyn Fn(f32)) -> Result<(), String>,
 ) -> Result<Vec<String>, String> {
     ctl.progress(0.0, "Encoding");
     let opts = settings.io_options();
@@ -83,10 +74,10 @@ fn save_through(
     let progress = |f: f32| ctl.progress(f * ENCODE_SHARE, "");
     let interrupt = photocraft_raster::Interrupt::new(&cancelled, &progress);
     let r =
-        crate::host::crash_guard::guard("Save", || photocraft_io::export_with(doc, path, &opts, &interrupt).map_err(|e| e.to_string()))?;
+        crate::host::crash_guard::guard("Save", || photocraft_io::encode_with(doc, path, &opts, &interrupt).map_err(|e| e.to_string()))?;
     ctl.commit()?;
     ctl.progress(ENCODE_SHARE, "Writing");
-    write(path, &r.bytes, &|f| ctl.progress(ENCODE_SHARE + (0.99 - ENCODE_SHARE) * f, ""))?;
+    write(path, &r.encoded, &|f| ctl.progress(ENCODE_SHARE + (0.99 - ENCODE_SHARE) * f, ""))?;
     ctl.progress(1.0, "");
     Ok(r.warnings)
 }
@@ -100,7 +91,12 @@ fn save_file_service(ability: OpenHarmonyApp, grants: Arc<super::files::Grants>)
                 return Err("Save cancelled".into());
             }
         }
-        save_through(doc, path, settings, ctl, |p, b, progress| write_atomic_progress(Path::new(p), b, progress))
+        save_through(doc, path, settings, ctl, |p, encoded, progress| {
+            photocraft_format::atomic_write_stream_progress(Path::new(p), encoded.encoded_len().unwrap_or(0), progress, &mut |w| {
+                encoded.write_to(w)
+            })
+            .map_err(|e| e.to_string())
+        })
     })
 }
 
@@ -148,15 +144,15 @@ pub fn build(
     egui_ctx: &egui::Context,
     events: std::sync::mpsc::Receiver<winit::platform::ohos::events::PlatformEvent>,
     cursor_pos: Option<photocraft_ui_egui::CursorPosFn>,
-    screen_pick: Option<photocraft_ui_egui::screen_picker::Service>,
+    screen_capture: Option<super::display::CaptureFactory>,
     automation: Option<photocraft_automation::AuthorizedWorkspace>,
 ) -> Services {
     let directory = grants.directory();
     let automation_read = automation.clone().map(|workspace| {
         Box::new(move |path: &str| {
-            let bytes = workspace.read(path).map_err(|error| error.to_string())?;
+            let (bytes, save_path) = workspace.read_with_save_path(path).map_err(|error| error.to_string())?;
             let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path).to_string();
-            Ok((name, bytes))
+            Ok(photocraft_ui_egui::AutomationReadResult { name, bytes, save_path })
         }) as photocraft_ui_egui::AutomationReadFn
     });
     let automation_write = automation.clone().map(|workspace| {
@@ -173,12 +169,17 @@ pub fn build(
     let automation_save = automation.clone().map(|workspace| {
         Arc::new(
             move |doc: &Document, path: &str, settings: &photocraft_ui_egui::ExportSettings, ctl: &photocraft_ui_egui::jobs_ui::SaveCtl| {
-                save_through(doc, path, settings, ctl, |p, b, _| workspace.write(p, b).map_err(|e| e.to_string()))
+                save_through(doc, path, settings, ctl, |p, b, _| {
+                    workspace.write_stream(p, &mut |w| b.write_to(w)).map_err(|e| e.to_string())
+                })
             },
         ) as photocraft_ui_egui::SaveFileFn
     });
-    let step: fn(&str, &serde_json::Value) -> photocraft_engine::Result<()> =
-        photocraft_automation::workspace::authorize_desktop_engine_step;
+    let automation_locate = automation.clone().map(|workspace| {
+        Box::new(move |path: &str| workspace.location(path).map(|p| p.to_string_lossy().into_owned()))
+            as photocraft_ui_egui::AutomationLocateFn
+    });
+    let step: photocraft_ui_egui::AutomationAuthorizeFn = photocraft_automation::workspace::authorize_desktop_engine_step;
     let automation_authorize = automation.is_some().then_some(step);
     let automation_command = automation.map(|_| {
         Box::new(|id: &str, params: &serde_json::Value| {
@@ -186,8 +187,7 @@ pub fn build(
         }) as photocraft_ui_egui::AutomationCommandFn
     });
 
-    let prefs_load_path = prefs_file(directory);
-    let prefs_save_path = prefs_load_path.clone();
+    let settings = craft_pixrune::settings::SettingsStore::open_with(photocraft_engine::prefs::store_options(Some(directory)));
     let url_app = ability.clone();
     let commands = Arc::new(task::CommandQueue::default());
     let clipboard_write_app = ability.clone();
@@ -213,23 +213,20 @@ pub fn build(
             })
         })),
         save_file: Some(save_file_service(ability.clone(), grants.clone())),
-        file_dialog: Some(super::files::file_dialog_service(ability.clone(), grants.clone())),
+        files: Some(Arc::new(super::picker::Picker::new(ability.clone(), grants.clone(), egui_ctx.clone()))),
         write: Some(Box::new(|path: &str, bytes: &[u8]| write_atomic(Path::new(path), bytes))),
         file_stamp: Some(Box::new(|path: &str| {
             let meta = std::fs::metadata(path).ok()?;
             Some(photocraft_ui_egui::FileStamp { len: meta.len(), modified: meta.modified().ok() })
         })),
         same_file: Some(Box::new(|a: &str, b: &str| same_entry(Path::new(a), Path::new(b)))),
+        automation_locate,
         automation_read,
         automation_write,
         automation_open_pcraft,
         automation_save,
         automation_command,
         automation_authorize,
-        encode_png: Some(Box::new(|w, h, rgba| {
-            let img = Image::from_u8(w, h, ChannelLayout::Rgba, rgba.to_vec()).map_err(|e| e.to_string())?;
-            photocraft_codecs::encode(&img, photocraft_codecs::Format::Png, &EncodeOptions::default()).map_err(|e| e.to_string())
-        })),
         open_url: Some(Box::new(move |url| {
             let future = url_app.open_url(url);
             task::spawn(async move {
@@ -271,7 +268,7 @@ pub fn build(
                             .find_map(|path| std::fs::read(path).ok()),
                     };
                     png.map(|bytes| {
-                        let image = photocraft_codecs::decode(&bytes).map_err(|error| error.to_string())?;
+                        let image = craft_image_codecs::decode(&bytes).map_err(|error| error.to_string())?;
                         Ok((image.width(), image.height(), image.to_rgba8()))
                     })
                     .transpose()
@@ -294,8 +291,7 @@ pub fn build(
                 })
                 .collect()
         })),
-        load_prefs: Some(Box::new(move || std::fs::read_to_string(&prefs_load_path).ok())),
-        save_prefs: Some(Box::new(move |text: &str| write_atomic(&prefs_save_path, text.as_bytes()))),
+        settings: Some(settings),
         append_text: Some(Box::new(|path: &str, text: &str| {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| e.to_string())?;
@@ -303,7 +299,7 @@ pub fn build(
         })),
         preset_store: Some(photocraft_engine::preset_store::open_dir_async(directory.join("Presets"))),
         cursor_pos,
-        screen_pick,
+        screen_capture,
         ..recovery_services(directory.join("Recovery"))
     }
 }

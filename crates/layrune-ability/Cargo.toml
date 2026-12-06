@@ -29,7 +29,7 @@ designcraft-ui-egui = { workspace = true }
 egui = { workspace = true }
 chrono = { workspace = true }
 serde_json = { workspace = true }
-craft-font-catalog = { workspace = true }
+craft-font-catalog-layrune = { workspace = true }
 ohos-hilog-binding = { workspace = true }
 winit = { workspace = true }
 designcraft-fonts = { workspace = true }

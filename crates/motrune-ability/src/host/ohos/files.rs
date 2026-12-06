@@ -3,7 +3,7 @@
 //! Atomic writes require a grant to the containing folder, rather than just the file.
 
 use effectcraft_engine::config::{ConfigStore, DirConfig, atomic_write};
-use effectcraft_ui_egui::{DialogDone, FileDialog};
+use effectcraft_ui_egui::{FileDialogCallback, FileDialogRequest as FileDialog};
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     collections::BTreeMap,
@@ -141,17 +141,9 @@ impl Grants {
     }
 }
 
-pub fn dialog(ability: OpenHarmonyApp, grants: Arc<Grants>, ctx: egui::Context, request: FileDialog, done: DialogDone) {
+pub fn dialog(ability: OpenHarmonyApp, grants: Arc<Grants>, ctx: egui::Context, request: FileDialog, done: FileDialogCallback) {
     task::spawn(async move {
-        let result = show_dialog(&ability, &grants, request).await;
-        match result {
-            Ok(paths) => done(paths),
-            Err(error) => {
-                log::error!("Motrune file dialog failed: {error}");
-                ctx.data_mut(|data| data.insert_temp(egui::Id::unique("motrune-ohos-file-error"), error));
-                done(Vec::new());
-            }
-        }
+        done(show_dialog(&ability, &grants, request).await);
         ctx.request_repaint();
     });
 }
@@ -168,6 +160,20 @@ async fn show_dialog(app: &OpenHarmonyApp, grants: &Grants, request: FileDialog)
             false,
         ),
         FileDialog::Folder => (FileDialogOptions::new("open-folder"), false, true),
+        FileDialog::Script { label, exts, any, many, start, .. } => {
+            (script_picker("open-file", &start, label, exts, any).allow_many(many), false, false)
+        }
+        FileDialog::ScriptFolder { start, .. } => (script_picker("open-folder", &start, String::new(), Vec::new(), false), false, true),
+        FileDialog::ScriptSave { default, label, mut exts, any, .. } => {
+            let path = Path::new(&default);
+            if exts.is_empty()
+                && let Some(ext) = path.extension()
+            {
+                exts.push(ext.to_string_lossy().into_owned());
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            (script_picker("save-file", &default, label, exts, any).suggested_name(name), true, false)
+        }
         FileDialog::Save { default, ext, project } => {
             let path = Path::new(&default);
             let suggested = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled.ecproj".into());
@@ -193,6 +199,24 @@ async fn show_dialog(app: &OpenHarmonyApp, grants: &Grants, request: FileDialog)
         grants.persist(&response.files, folder)?
     };
     Ok(paths.into_iter().map(|path| path.to_string_lossy().into_owned()).collect())
+}
+
+fn script_picker(kind: &str, start: &str, label: String, extensions: Vec<String>, any: bool) -> FileDialogOptions {
+    let mut options = FileDialogOptions::new(kind);
+    if !extensions.is_empty() {
+        let label = if label.is_empty() { "Files".to_owned() } else { label };
+        let mut filters = vec![FileDialogFilter::new().name(label).pattern(extensions.join(";"))];
+        if any {
+            filters.push(FileDialogFilter::new().name("All Files").pattern("*"));
+        }
+        options = options.filters(filters);
+    }
+    let path = Path::new(start);
+    let directory = if path.is_dir() { Some(path) } else { path.parent() };
+    if let Some(uri) = directory.filter(|dir| dir.is_dir()).and_then(file_uri) {
+        options = options.default_location(uri);
+    }
+    options
 }
 
 /// Engine writes keep atomic replacement and report the remedy for an expired/read-only grant.

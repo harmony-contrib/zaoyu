@@ -5,7 +5,7 @@ mod logging;
 mod preferences;
 
 use openharmony_ability::OpenHarmonyApp;
-use soundcraft_ui_egui::{Branding, Services, SoundApp, UiState, dialogs, docking};
+use soundcraft_ui_egui::{Branding, Services, SoundApp, UiState, docking};
 use std::{path::PathBuf, sync::Arc};
 
 pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
@@ -54,15 +54,14 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            soundcraft_ui_egui::framework::install(&cc.egui_ctx, false)?;
             let services = Services {
                 branding: Some(Branding {
                     name: "Sonune",
                     icon_png: include_bytes!("../../../branding/sonune-128.png"),
                     attribution: "Sonune · 造隅。Based on SoundCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
-                pick_open: None,
-                pick_save: None,
-                pick_folder: None,
+                ..Default::default()
             };
             let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, services);
             app.autosave_dir = Some(directory.join("Autosave"));
@@ -128,21 +127,20 @@ impl eframe::App for App {
         self.app.guarded(|app| app.logic(ctx));
         if self.app.quit_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if ctx.input(|input| input.viewport().close_requested())
-            && dialogs::ask_to_save(&mut self.app, "app.quit", &serde_json::json!({}))
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         if self.app.take_recent_changed() {
             self.save_preferences();
         }
+        self.app.close_path(ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.app.raw_input_hook(ctx, raw);
+        self.app.before_input(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        soundcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         self.app.guarded(|app| app.ui(ui));
     }
 

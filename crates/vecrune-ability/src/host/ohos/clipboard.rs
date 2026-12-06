@@ -1,12 +1,11 @@
 //! Native pasteboard formats through the same Ability plugins as the sibling apps.
 
+use craft::platform::clipboard::{ClipboardBackend, ClipboardError, ClipboardImage, Flavor, RGBA8, TryLaterRead};
 use openharmony_ability::OpenHarmonyApp;
 use std::sync::{
     Arc, Mutex, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
-use vectorcraft_engine::cmd::clipboard::{Flavour, TEXT};
-use vectorcraft_ui_egui::{ClipboardRead, SystemClipboard};
 use winit::platform::ohos::{
     plugins::{
         clipboard::{ClipboardBridgePlugin, ClipboardClient, ClipboardMimeContent},
@@ -35,25 +34,31 @@ impl Clipboard {
     }
 }
 
-fn read(ability: &OpenHarmonyApp, mimes: &[&'static str]) -> Result<Option<Flavour>, String> {
-    block_on(async {
+fn read(ability: &OpenHarmonyApp, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
+    let response = block_on(async {
         ability.request_permission("ohos.permission.READ_PASTEBOARD").await.map_err(|e| e.to_string())?;
         let client = ClipboardClient::new(ability).map_err(|e| e.to_string())?;
         let requested = mimes.iter().map(|mime| (*mime).to_owned()).collect();
         let response = client.read_mime(requested, false).await.map_err(|e| e.to_string())?;
-        Ok(mimes.iter().find_map(|mime| {
-            response
-                .contents
-                .iter()
-                .find(|content| content.mime == *mime || *mime == "image/*" && content.mime.starts_with("image/"))
-                .map(|content| Flavour { mime, data: content.data.clone() })
-        }))
+        Ok(response)
     })
+    .map_err(ClipboardError::Other)?;
+    for &mime in mimes {
+        if let Some(content) =
+            response.contents.iter().find(|item| item.mime == mime || (mime == "image/*" && item.mime.starts_with("image/")))
+        {
+            if content.data.len() as u64 > limit {
+                return Err(ClipboardError::TooLarge { limit });
+            }
+            return Ok(Some(Flavor::new(mime.to_owned(), content.data.clone())));
+        }
+    }
+    Ok(None)
 }
 
-impl SystemClipboard for Clipboard {
-    fn write(&mut self, flavours: &[Flavour]) -> Result<(), String> {
-        let contents = flavours.iter().map(|f| ClipboardMimeContent { mime: f.mime.into(), data: f.data.clone() }).collect();
+impl ClipboardBackend for Clipboard {
+    fn write(&mut self, flavours: &[Flavor]) -> Result<usize, ClipboardError> {
+        let contents = flavours.iter().map(|f| ClipboardMimeContent { mime: f.mime.to_string(), data: f.data.clone() }).collect();
         let (ability, revision_slot, errors) = (self.ability.clone(), self.revision.clone(), self.errors.clone());
         let pending = self.pending.clone();
         pending.fetch_add(1, Ordering::SeqCst);
@@ -66,36 +71,45 @@ impl SystemClipboard for Clipboard {
             }
             pending.fetch_sub(1, Ordering::SeqCst);
         });
-        Ok(())
+        Ok(0)
     }
 
-    fn holds_ours(&mut self) -> bool {
-        self.pending.load(Ordering::SeqCst) > 0
-            || self.revision.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|ours| Some(ours) == revision(&self.ability))
+    fn owns(&mut self) -> Option<bool> {
+        Some(
+            self.pending.load(Ordering::SeqCst) > 0
+                || self.revision.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|ours| Some(ours) == revision(&self.ability)),
+        )
     }
 
-    fn read(&mut self, mimes: &[&'static str]) -> Option<Flavour> {
-        match read(&self.ability, mimes) {
-            Ok(flavour) => flavour,
-            Err(error) => {
-                files::report(&self.errors, format!("Clipboard read failed: {error}"));
-                None
-            }
-        }
+    fn read(&mut self, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
+        read(&self.ability, mimes, limit)
     }
 
-    fn read_deferred(&mut self, mimes: &[&'static str]) -> Option<ClipboardRead> {
-        let (ability, errors, mimes) = (self.ability.clone(), self.errors.clone(), mimes.to_vec());
-        Some(ClipboardRead::Later(Box::new(move || match read(&ability, &mimes) {
-            Ok(flavour) => flavour,
-            Err(error) => {
-                files::report(&errors, format!("Clipboard read failed: {error}"));
-                None
-            }
+    fn try_read_later(&mut self, mimes: &[&str], limit: u64) -> Result<Option<TryLaterRead>, ClipboardError> {
+        let ability = self.ability.clone();
+        let owned: Vec<String> = mimes.iter().map(|s| s.to_string()).collect();
+        Ok(Some(Box::new(move || {
+            let mimes: Vec<_> = owned.iter().map(String::as_str).collect();
+            read(&ability, &mimes, limit)
         })))
     }
 
-    fn has(&mut self, mimes: &[&'static str]) -> bool {
+    fn read_image(&mut self, limit: u64) -> Result<Option<ClipboardImage>, ClipboardError> {
+        Ok(read(&self.ability, &[RGBA8], limit)?.and_then(|flavor| flavor.rgba8_image()))
+    }
+
+    fn read_files(&mut self, limit: usize) -> Result<Option<Vec<std::path::PathBuf>>, ClipboardError> {
+        let Some(uris) = read(&self.ability, &["text/uri-list"], 4 << 20)? else { return Ok(None) };
+        let text = std::str::from_utf8(&uris.data).map_err(|e| ClipboardError::Other(e.to_string()))?;
+        let paths: Vec<_> =
+            text.lines().filter_map(|uri| winit::platform::ohos::drag_drop::file_path(uri.trim())).take(limit.saturating_add(1)).collect();
+        if paths.len() > limit {
+            return Err(ClipboardError::TooLarge { limit: limit as u64 });
+        }
+        Ok(Some(paths))
+    }
+
+    fn has(&mut self, mimes: &[&str]) -> bool {
         // This is used by the UI's background probe. Metadata requires no paste permission.
         block_on(async {
             let client = ClipboardClient::new(&self.ability).ok()?;
@@ -109,9 +123,4 @@ impl SystemClipboard for Clipboard {
         })
         .unwrap_or(false)
     }
-}
-
-pub fn text_reader(ability: OpenHarmonyApp, errors: Errors) -> Box<dyn FnMut() -> Option<String>> {
-    let mut clipboard = Clipboard::new(ability, errors);
-    Box::new(move || clipboard.read(&[TEXT]).and_then(|flavour| String::from_utf8(flavour.data).ok()))
 }

@@ -5,8 +5,6 @@
 #![forbid(unsafe_code)]
 #![cfg(target_env = "ohos")]
 
-#[cfg(feature = "ohos-control")]
-mod control_server;
 mod crash_guard;
 #[allow(dead_code)]
 mod logging;

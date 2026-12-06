@@ -4,6 +4,7 @@
 mod logging;
 mod preferences;
 
+use craft_quilrune::ui::shell::embed;
 use openharmony_ability::OpenHarmonyApp;
 use std::{path::PathBuf, sync::Arc};
 use wordcraft_ui_egui::{Branding, Services, UiState, WordApp};
@@ -106,18 +107,18 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.app.logic(ctx);
-        if ctx.input(|input| input.viewport().close_requested()) && !self.app.close_requested() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        } else if self.app.quit_requested && !self.app.printing.busy() {
+        if self.app.quit_requested && !self.app.printing.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        embed::logic(ctx, || self.app.close_decision());
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.app.raw_input_hook(ctx, raw);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        embed::before_ui(ui.ctx(), frame);
         self.app.ui(ui);
     }
 

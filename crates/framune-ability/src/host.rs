@@ -29,7 +29,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let grants = Arc::new(files::Grants::new(directory.clone()));
     grants.restore()?;
-    craft_font_catalog::Catalog::global().set_app_dirs(vec![PathBuf::from("/system/fonts")]);
+    craft_font_catalog_framune::Catalog::global().set_app_dirs(vec![PathBuf::from("/system/fonts")]);
 
     let mut session = Session::empty();
     if let Ok(bytes) = files::read_bounded(&directory.join("prefs.json"), 4 * 1024 * 1024) {
@@ -65,6 +65,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            figcraft_ui_egui::framework::install(&cc.egui_ctx)?;
             let repaint = cc.egui_ctx.clone();
             if let Err(error) = std::thread::Builder::new().name("framune-fonts".into()).spawn(move || {
                 figcraft_text::scan_system_fonts();
@@ -221,7 +222,7 @@ impl eframe::App for App {
         let title = windows::with_app(|fig| {
             windows::guard(fig, ctx, |fig| {
                 fig.background_tick(ctx);
-                windows::on_close_request(fig, ctx);
+                fig.close_path(ctx);
             });
             fig.title()
         });
@@ -233,14 +234,18 @@ impl eframe::App for App {
         }
     }
 
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        if let Some(events) = windows::with_app(|fig| windows::take_input(fig, raw.viewport_id)) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(events) = windows::with_app(|fig| {
+            fig.before_input(ctx);
+            windows::take_input(fig, raw.viewport_id)
+        }) {
             raw.events.extend(events);
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        figcraft_ui_egui::framework::before_ui(&ctx, &*frame);
         let _ = windows::with_app(|fig| windows::guard(fig, &ctx, |fig| fig.ui(ui)));
     }
 

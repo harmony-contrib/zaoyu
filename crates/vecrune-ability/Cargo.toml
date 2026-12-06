@@ -15,9 +15,10 @@ workspace = true
 
 [features]
 default = []
-ohos-control = []
+ohos-control = ["dep:tempfile"]
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+tempfile = { workspace = true, optional = true }
 log = { workspace = true }
 openharmony-ability = { workspace = true }
 openharmony-ability-derive = { workspace = true }
@@ -30,18 +31,17 @@ vectorcraft-text = { workspace = true }
 vectorcraft-format = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "persistence", "default_fonts"] }
 egui = { workspace = true }
+egui_extras = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
-craft-font-catalog = { workspace = true }
+craft = { workspace = true, features = ["ui", "ui-app", "platform", "automation"] }
+craft-font-catalog-vecrune = { workspace = true }
 openharmony-ability-plugin-clipboard = { workspace = true }
 ohos-hilog-binding = { workspace = true }
 winit = { workspace = true }
 
 [build-dependencies]
 napi-build-ohos = { workspace = true }
-
-[target.'cfg(target_env = "ohos")'.dev-dependencies]
-socket2 = { workspace = true }
 
 [dev-dependencies]
 log = { workspace = true }

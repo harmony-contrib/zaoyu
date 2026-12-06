@@ -140,8 +140,8 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
     filmcraft_ui_egui::crash::install(Some(logs));
-    craft_font_catalog::Catalog::global().set_app_dirs(vec![PathBuf::from("/system/fonts")]);
-    craft_font_catalog::Catalog::global().scan_in_background();
+    craft_font_catalog_cliprune::Catalog::global().set_app_dirs(vec![PathBuf::from("/system/fonts")]);
+    craft_font_catalog_cliprune::Catalog::global().scan_in_background();
     // FilmCraft's text engine also needs these families for titles and captions.
     filmcraft_text::fonts::add_source(&filmcraft_text::fonts::DirectorySource { dirs: vec![PathBuf::from("/system/fonts")] });
     let grants = Arc::new(files::Grants::new(directory.clone()));
@@ -181,6 +181,8 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            filmcraft_ui_egui::framework::install(&cc.egui_ctx, "com.richerfu.cliprune")
+                .map_err(|error| format!("Could not install the Cliprune UI: {error}"))?;
             filmcraft_ui_egui::install_ime_reset_callbacks(&cc.egui_ctx);
             let mut session = Session::default();
             let mut config = AutosaveConfig::new(&directory);

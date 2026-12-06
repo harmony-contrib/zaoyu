@@ -15,9 +15,10 @@ workspace = true
 
 [features]
 default = []
-ohos-control = []
+ohos-control = ["dep:tempfile"]
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+tempfile = { workspace = true, optional = true }
 log = { workspace = true }
 openharmony-ability = { workspace = true }
 openharmony-ability-derive = { workspace = true }
@@ -27,8 +28,9 @@ photocraft-engine = { workspace = true }
 photocraft-ui-egui = { workspace = true }
 photocraft-doc = { workspace = true }
 photocraft-raster = { workspace = true }
-photocraft-cms = { workspace = true }
-photocraft-codecs = { workspace = true }
+craft-pixrune = { workspace = true, features = ["ui", "menu", "automation-agents", "control-agents"] }
+craft-cms = { workspace = true }
+craft-image-codecs = { workspace = true }
 photocraft-io = { workspace = true }
 photocraft-format = { workspace = true }
 photocraft-automation = { workspace = true }

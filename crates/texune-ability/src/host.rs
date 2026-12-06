@@ -107,6 +107,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        texturecraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         self.app.ui(ui, frame);
     }
 

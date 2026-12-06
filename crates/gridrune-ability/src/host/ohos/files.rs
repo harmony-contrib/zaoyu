@@ -195,6 +195,7 @@ fn enqueue_file(path: &Path, inbox: &gridcraft_ui_egui::Inbox) -> Result<(), Str
 
 const SAVE_FILTERS: &[(&str, &str)] = &[
     ("Excel Workbook", "xlsx"),
+    ("GridCraft Workbook", "json"),
     ("Macro-enabled Workbook", "xlsm"),
     ("CSV UTF-8", "csv"),
     ("Tab-separated Text", "tsv"),
@@ -202,7 +203,11 @@ const SAVE_FILTERS: &[(&str, &str)] = &[
     ("PDF", "pdf"),
 ];
 
-pub fn pick_save(ability: &OpenHarmonyApp, grants: &Arc<Grants>, suggested: &str) -> Option<String> {
+pub fn save_dialog(
+    ability: &OpenHarmonyApp,
+    grants: &Arc<Grants>,
+    suggested: &str,
+) -> std::sync::mpsc::Receiver<gridcraft_ui_egui::SaveDialogAnswer> {
     let (tx, rx) = std::sync::mpsc::channel();
     let ability = ability.clone();
     let grants = Arc::clone(grants);
@@ -230,13 +235,7 @@ pub fn pick_save(ability: &OpenHarmonyApp, grants: &Arc<Grants>, suggested: &str
             Ok(grants.authorize_save(&ability, &path).await?.then(|| path.to_string_lossy().into_owned()))
         }
         .await;
-        match result {
-            Ok(path) => {
-                let _ = tx.send(path);
-            }
-            Err(error) => log::warn!("GridCraft OpenHarmony save dialog failed: {error}"),
-        }
+        let _ = tx.send(result);
     });
-    // Ability bridge calls run on its worker and ArkTS thread, independently of egui's thread.
-    rx.recv().ok().flatten()
+    rx
 }

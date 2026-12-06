@@ -20,7 +20,7 @@ default = []
 figcraft-engine = { workspace = true }
 figcraft-ui-egui = { workspace = true }
 figcraft-text = { workspace = true }
-craft-font-catalog = { workspace = true }
+craft-font-catalog-framune = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "persistence", "default_fonts", "clipboard", "links"] }
 egui = { workspace = true }
 serde_json = { workspace = true }

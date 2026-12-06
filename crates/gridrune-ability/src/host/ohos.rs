@@ -128,6 +128,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            gridcraft_ui_egui::framework::install_embedded(&cc.egui_ctx, "com.richerfu.gridrune")?;
             let services = services::build(&ability, &grants, &cc.egui_ctx);
             let mut sheet = SheetApp::new(gridcraft_engine::Session::new(), services);
             load_prefs(&mut sheet, &directory);
@@ -159,10 +160,12 @@ impl eframe::App for App {
             }
         }
         self.sheet.logic(ctx);
+        self.sheet.close_path(ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.sheet.raw_input_hook(ctx, input);
+        self.sheet.before_input(ctx);
         for file in std::mem::take(&mut input.dropped_files) {
             if let Some(uri) = winit::platform::ohos::drag_drop::file_uri(file.path())
                 && let Some(inbox) = &self.sheet.services.inbox
@@ -172,7 +175,8 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        gridcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         self.sheet.ui(ui);
     }
 

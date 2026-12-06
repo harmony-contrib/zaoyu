@@ -145,7 +145,7 @@ impl eframe::App for App {
 /// The document font database predates craft-font-catalog; populate it from the shared catalogue
 /// here, leaving the engine and desktop discovery unchanged.
 fn load_fonts() -> Result<std::thread::JoinHandle<()>, String> {
-    let catalog = craft_font_catalog::Catalog::global();
+    let catalog = craft_font_catalog_layrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
     std::thread::Builder::new()
@@ -289,6 +289,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let mut session = Session::new();
             session.recovery_dir = Some(designcraft_engine::recovery::run_dir(&directory.join("Recovery")).map_err(std::io::Error::other)?);
             let mut app = DesignApp::new(session, services);
+            app.install_framework(&cc.egui_ctx);
             let preferences = preferences::Preferences::load(&directory, &mut app);
             #[cfg(feature = "ohos-control")]
             {

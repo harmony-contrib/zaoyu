@@ -15,7 +15,7 @@ workspace = true
 
 [features]
 default = []
-ohos-control = []
+ohos-control = ["dep:craft-automation-motrune", "dep:craft-control-motrune", "dep:craft-ui-motrune", "dep:effectcraft-automation"]
 
 [target.'cfg(target_env = "ohos")'.dependencies]
 log = { workspace = true }
@@ -24,11 +24,15 @@ openharmony-ability-derive = { workspace = true }
 napi-ohos = { workspace = true }
 napi-derive-ohos = { workspace = true }
 
+craft-automation-motrune = { workspace = true, optional = true, features = ["ui"] }
+craft-control-motrune = { workspace = true, optional = true }
+craft-ui-motrune = { workspace = true, optional = true }
+effectcraft-automation = { workspace = true, optional = true }
 effectcraft-engine = { workspace = true }
 effectcraft-ui-egui = { workspace = true }
 egui = { workspace = true }
 serde_json = { workspace = true }
-craft-font-catalog = { workspace = true }
+craft-font-catalog-motrune = { workspace = true }
 ohos-hilog-binding = { workspace = true }
 winit = { workspace = true }
 effectcraft-host = { workspace = true }

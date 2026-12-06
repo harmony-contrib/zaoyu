@@ -23,7 +23,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::attach(&directory);
     log::info!("Motrune {} starting on OpenHarmony", env!("CARGO_PKG_VERSION"));
 
-    let catalog = craft_font_catalog::Catalog::global();
+    let catalog = craft_font_catalog_motrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
     let grants = Arc::new(files::Grants::new(directory.clone()));
@@ -79,6 +79,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         "Motrune",
         options,
         Box::new(move |cc| {
+            effectcraft_ui_egui::framework::install(&cc.egui_ctx)?;
             EffectcraftApp::install_ime_reset_hooks(&cc.egui_ctx);
             cc.egui_ctx.set_embed_viewports(true);
             let gpu_failures = effectcraft_ui_egui::gpu_failure::GpuFailureBridge::new(&cc.egui_ctx);
@@ -130,7 +131,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let file_app = ability.clone();
             let file_grants = Arc::clone(&grants);
             let file_ctx = cc.egui_ctx.clone();
-            app.hooks.file_dialog_async =
+            app.hooks.file_dialog_async_with_options =
                 Some(Box::new(move |request, done| files::dialog(file_app.clone(), Arc::clone(&file_grants), file_ctx.clone(), request, done)));
             app.hooks.clipboard_text = Some(clipboard::text_service(ability.clone()));
             app.hooks.system_theme = Some(Box::new(move |_| match ability.config().color_mode {
@@ -141,20 +142,21 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             // cpal 0.16 does not implement OHOS. The audio hooks stay unset, so preview
             // remains usable without trying to initialize a Linux/ALSA device.
             #[cfg(feature = "ohos-control")]
-            {
-                let rx = crate::host::control_server::start(7878, cc.egui_ctx.clone());
-                app = app.with_control(rx);
-                effectcraft_engine::config::atomic_write(&directory.join("control.json"), br#"{"port":7878}"#)
-                    .map_err(|error| format!("Cannot write control endpoint: {error}"))?;
-            }
+            let control = {
+                let (control, requests) = crate::host::control_server::start(&directory, &cc.egui_ctx)?;
+                app = app.with_control(requests);
+                control
+            };
             log::info!("Motrune OpenHarmony workbench ready");
-            Ok(Box::new(Host { app, events, grants, ready: Some(ready), startup_error: None }))
+            Ok(Box::new(Host { app, events, grants, #[cfg(feature = "ohos-control")] control, ready: Some(ready), startup_error: None }))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
 struct Host {
+    #[cfg(feature = "ohos-control")]
+    control: crate::host::control_server::Control,
     app: EffectcraftApp,
     events: mpsc::Receiver<PlatformEvent>,
     grants: Arc<files::Grants>,
@@ -185,6 +187,8 @@ impl Host {
 impl eframe::App for Host {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.loading(ctx) {
+            #[cfg(feature = "ohos-control")]
+            self.control.forward();
             self.app.logic(ctx, frame);
         }
     }
@@ -201,9 +205,6 @@ impl eframe::App for Host {
                 self.startup_error.is_some(),
             );
         } else {
-            if let Some(error) = ui.ctx().data_mut(|data| data.remove_temp::<String>(egui::Id::unique("motrune-ohos-file-error"))) {
-                self.app.ui.status = error;
-            }
             self.app.ui(ui, frame);
         }
     }

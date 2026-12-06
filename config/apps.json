@@ -17,8 +17,6 @@
         "photocraft-ui-egui",
         "photocraft-doc",
         "photocraft-raster",
-        "photocraft-cms",
-        "photocraft-codecs",
         "photocraft-io",
         "photocraft-format",
         "photocraft-automation"
@@ -103,6 +101,7 @@
       "upstreamCrates": [
         "effectcraft-engine",
         "effectcraft-ui-egui",
+        "effectcraft-automation",
         "effectcraft-host"
       ]
     },

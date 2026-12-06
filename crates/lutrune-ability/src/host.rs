@@ -33,7 +33,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let grants = Arc::new(files::Grants::new(directory.clone()));
     grants.restore()?;
 
-    let catalog = craft_font_catalog::Catalog::global();
+    let catalog = craft_font_catalog_lutrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
 
@@ -66,6 +66,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let mut app = LightcraftApp::new(session, services(&ability, &grants, &directory, &cc.egui_ctx));
             app.hooks.branding = Some(BRANDING);
             load_prefs(&mut app, &directory);
+            app.try_install_framework(&cc.egui_ctx)?;
             if let Some(error) = library_error {
                 let message = format!("Could not open the Lutrune library: {error}");
                 log::error!("{message}");

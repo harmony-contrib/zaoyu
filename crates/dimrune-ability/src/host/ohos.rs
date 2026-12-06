@@ -89,7 +89,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     install_io();
     cadcraft_engine::settings_dir::set(Some(directory.clone()));
     let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
+        openharmony_app: Some(ability.clone()),
         viewport: egui::ViewportBuilder::default()
             .with_title("Dimrune")
             .with_app_id("com.richerfu.dimrune")
@@ -126,16 +126,16 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
+            let ctx = cc.egui_ctx.clone();
             let services = cadcraft_ui_egui::Services {
+                file_dialog: Some(Box::new(move |request| file_dialog(ability.clone(), ctx.clone(), request))),
                 branding: Some(cadcraft_ui_egui::Branding {
                     name: "Dimrune",
                     icon_png: include_bytes!("../../../../branding/dimrune-128.png"),
                     attribution: "Dimrune · 造隅。Based on CADCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
-                pick_open: None,
-                pick_save: None,
-                pick_lisp: None,
-                no_file_system: false,
+                ..Default::default()
             };
             let mut app = CadApp::new(cadcraft_engine::Session::empty(), services);
             if let Some(profile) = cc.storage.and_then(|storage| storage.get_string(cadcraft_ui_egui::options::PROFILE_KEY)) {
@@ -159,6 +159,45 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+fn file_dialog(
+    ability: OpenHarmonyApp,
+    ctx: egui::Context,
+    request: cadcraft_ui_egui::FileDialogRequest,
+) -> std::sync::mpsc::Receiver<cadcraft_ui_egui::FileDialogAnswer> {
+    use cadcraft_ui_egui::FileDialogRequest;
+    use winit::platform::ohos::{
+        drag_drop, file_access,
+        plugins::files::{FileDialogFilter, FileDialogOptions, FilesExt as _},
+        task,
+    };
+    let writable = matches!(request, FileDialogRequest::Save { .. });
+    let options = match request {
+        FileDialogRequest::Open => {
+            FileDialogOptions::new("open-file").filters(vec![FileDialogFilter::new().name("Drawings").pattern("dwg;dxf;dwt;svg;svgz;pdf")])
+        }
+        FileDialogRequest::Save { suggested } => FileDialogOptions::new("save-file").suggested_name(suggested),
+        FileDialogRequest::Lisp { dir } => {
+            let options = FileDialogOptions::new("open-file").filters(vec![FileDialogFilter::new().name("AutoLISP").pattern("lsp")]);
+            match drag_drop::file_uri(std::path::Path::new(&dir)) {
+                Some(uri) => options.default_location(uri),
+                None => options,
+            }
+        }
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    task::spawn(async move {
+        let answer = async {
+            let selection = ability.show_file_dialog(options).await.map_err(|error| error.to_string())?;
+            let paths = file_access::persist_paths(&selection.files, writable)?;
+            Ok(paths.first().map(|path| path.to_string_lossy().into_owned()))
+        }
+        .await;
+        let _ = sender.send(answer);
+        ctx.request_repaint();
+    });
+    receiver
 }
 
 /// Keep the engine's format hooks identical to CADCraft's native host.
@@ -189,14 +228,16 @@ impl eframe::App for App {
         if std::mem::take(&mut self.app.quit_requested) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        self.app.close_path(ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.app.raw_input_hook(ctx, input);
-        cadcraft_ui_egui::cmdline::capture_tab(ctx, input);
+        self.app.before_input(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        cadcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         self.app.guarded_ui(ui);
     }
 
@@ -209,6 +250,9 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.app.cancel_screenshots();
         self.app.shutdown_autosave();
+        if let Some(at_exit) = self.app.services.at_exit.take() {
+            at_exit();
+        }
     }
 
     fn persist_egui_memory(&self) -> bool {

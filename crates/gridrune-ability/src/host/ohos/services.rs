@@ -19,6 +19,7 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
     let save_grants = Arc::clone(grants);
     let url_ability = ability.clone();
     let clipboard = Clipboard::new(ability.clone());
+    let image = clipboard.clone();
     let html = clipboard.clone();
     let text = clipboard.clone();
     Services {
@@ -34,9 +35,10 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
             files::open_async(picture_ability.clone(), Arc::clone(&picture_grants), inbox, picture_ctx.clone(), true);
         })),
         inbox: Some(inbox),
-        pick_save: Some(Box::new(move |suggested| files::pick_save(&save_ability, &save_grants, suggested))),
+        save_dialog: Some(Box::new(move |suggested| files::save_dialog(&save_ability, &save_grants, suggested))),
         copy_html: Some(Box::new(move |html, text| clipboard.copy_html(html, text))),
         paste_html: Some(Box::new(move || html.read("text/html"))),
+        paste_image: Some(Box::new(move || image.read_image())),
         paste_text: Some(Box::new(move || text.read("text/plain"))),
         open_url: Some(Box::new(move |url| {
             let gridcraft_engine::links::LinkKind::External(url) = gridcraft_engine::links::classify(url) else {

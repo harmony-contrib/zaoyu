@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 chrono = { workspace = true, features = ["clock"] }
 sys-locale = { workspace = true }
 image = { workspace = true, features = ["png"] }
-craft-font-catalog = { workspace = true }
+craft-font-catalog-cliprune = { workspace = true }
 ohos-hilog-binding = { workspace = true }
 winit = { workspace = true }
 log = { workspace = true }

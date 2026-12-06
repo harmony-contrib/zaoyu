@@ -4,51 +4,15 @@
 //! temporary file.
 
 use openharmony_ability::OpenHarmonyApp;
-use photocraft_ui_egui::{FileDialogAnswer, FileDialogFn, FileDialogRequest};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Mutex, PoisonError},
 };
 use winit::platform::ohos::{
     file_access::{self, permissions},
-    plugins::files::{FileDialogFilter, FileDialogOptions, FilesExt as _},
-    task,
+    plugins::files::{FileDialogOptions, FilesExt as _},
 };
-
-/// Everything File › Open reads on OpenHarmony.
-const OPEN_EXTS: &[&str] = &[
-    "pcraft", "pdn", "ora", "xcf", "xcfgz", "gz", "kra", "krz", "psd", "psb", "psdt", "png", "jpg", "jpeg", "tif", "tiff", "webp", "gif",
-    "bmp", "dib", "tga", "ico", "qoi", "exr", "hdr", "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "pcx", "dds", "xpm", "fits", "fit", "fts",
-    "dpx", "cin", "dcm", "dicom", "dc3", "iff", "lbm", "ilbm", "heic", "heif", "hif", "dng", "cr2", "cr3", "nef", "nrw", "arw", "pef",
-    "orf", "rw2", "raf", "abr", "grd", "asl", "svg", "svgz", "aco", "act", "ase", "kys", "af", "afdesign", "afphoto", "afpub",
-];
-
-const SAVE_FILTERS: &[(&str, &[&str])] = &[
-    ("PSD Document", &["psd", "psb"]),
-    ("PDF", &["pdf"]),
-    ("PhotoCraft", &["pcraft"]),
-    ("OpenRaster", &["ora"]),
-    ("PNG", &["png"]),
-    ("JPEG", &["jpg", "jpeg"]),
-    ("JPEG XL", &["jxl"]),
-    ("WebP", &["webp"]),
-    ("TIFF", &["tif", "tiff"]),
-    ("Targa", &["tga"]),
-    ("BMP", &["bmp", "dib"]),
-    ("GIF", &["gif"]),
-    ("ICO", &["ico"]),
-    ("OpenEXR", &["exr"]),
-    ("Netpbm", &["pnm"]),
-    ("Radiance HDR", &["hdr"]),
-    ("FITS", &["fits", "fit"]),
-    ("DPX", &["dpx"]),
-    ("DDS", &["dds"]),
-    ("Cineon", &["cin"]),
-    ("Amiga IFF", &["iff"]),
-];
-
-const OTHER_SAVE_FILTERS: &[(&str, &[&str])] = &[("Color Swatches", &["aco"]), ("Color Table", &["act"]), ("Swatch Exchange", &["ase"])];
 
 // A directory read/write grant covers creating and replacing its children.
 const SAVE_FOLDER_MODE: u32 = 1 | 2;
@@ -142,111 +106,12 @@ impl Grants {
     }
 }
 
-fn netpbm_as_pnm(suggested: &str) -> String {
-    let path = Path::new(suggested);
-    let subtype = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .is_some_and(|e| ["pbm", "pgm", "ppm", "pam", "pfm"].contains(&e.as_str()));
-    if subtype { path.with_extension("pnm").to_string_lossy().into_owned() } else { suggested.to_string() }
+pub(super) fn read_picked(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| e.to_string())
 }
-
-fn save_filters(suggested: &str) -> Vec<(String, Vec<String>)> {
-    let ext = Path::new(suggested).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let ext = if ["pbm", "pgm", "ppm", "pam", "pfm"].contains(&ext.as_str()) { "pnm".to_string() } else { ext };
-    if let Some((name, exts)) = OTHER_SAVE_FILTERS.iter().find(|(_, exts)| exts.contains(&ext.as_str())) {
-        return vec![(name.to_string(), exts.iter().map(|e| e.to_string()).collect())];
-    }
-    let mut v: Vec<(String, Vec<String>)> =
-        SAVE_FILTERS.iter().map(|(name, exts)| (name.to_string(), exts.iter().map(|e| e.to_string()).collect())).collect();
-    match v.iter().position(|(_, exts)| exts.contains(&ext)) {
-        Some(i) => {
-            let (name, mut exts) = v.remove(i);
-            exts.retain(|e| *e != ext);
-            exts.insert(0, ext);
-            v.insert(0, (name, exts));
-        }
-        None if !ext.is_empty() => v.insert(0, (ext.to_ascii_uppercase(), vec![ext])),
-        None => {}
-    }
-    v
+pub(super) fn write_picked(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    photocraft_format::atomic_write(path, bytes).map_err(|e| e.to_string())
 }
-
-pub fn file_dialog_service(ability: OpenHarmonyApp, grants: Arc<Grants>) -> FileDialogFn {
-    Box::new(move |request, _parent, reply| {
-        let app = ability.clone();
-        let grants = grants.clone();
-        task::spawn(async move {
-            let result: Result<Option<FileDialogAnswer>, String> = async {
-                enum DialogKind {
-                    Open,
-                    Folder,
-                    Save,
-                }
-                let with_dir = |options: FileDialogOptions, dir: Option<String>| match dir
-                    .as_deref()
-                    .and_then(|d| winit::platform::ohos::drag_drop::file_uri(Path::new(d)))
-                {
-                    Some(uri) => options.default_location(uri),
-                    None => options,
-                };
-                let (kind, options) = match request {
-                    FileDialogRequest::Open { multiple, initial_dir, extensions } => {
-                        let filter = match extensions {
-                            Some(exts) => FileDialogFilter::new().name("Supported Files").pattern(exts.join(";")),
-                            None => FileDialogFilter::new().name("All Formats").pattern(OPEN_EXTS.join(";")),
-                        };
-                        (
-                            DialogKind::Open,
-                            with_dir(FileDialogOptions::new("open-file").allow_many(multiple).filters(vec![filter]), initial_dir),
-                        )
-                    }
-                    FileDialogRequest::Folder { initial_dir } => {
-                        (DialogKind::Folder, with_dir(FileDialogOptions::new("open-folder"), initial_dir))
-                    }
-                    FileDialogRequest::Save { suggested } => {
-                        let suggested = netpbm_as_pnm(&suggested);
-                        let options = FileDialogOptions::new("save-file")
-                            .filters(
-                                save_filters(&suggested)
-                                    .into_iter()
-                                    .map(|(name, extensions)| FileDialogFilter::new().name(name).pattern(extensions.join(";")))
-                                    .collect(),
-                            )
-                            .suggested_name(
-                                Path::new(&suggested)
-                                    .file_name()
-                                    .map_or_else(|| "Untitled.psd".into(), |name| name.to_string_lossy().into_owned()),
-                            );
-                        (DialogKind::Save, options)
-                    }
-                };
-                let response = app.show_file_dialog(options).await.map_err(|error| error.to_string())?;
-                match kind {
-                    DialogKind::Save => {
-                        let Some(uri) = response.files.first() else { return Ok(None) };
-                        let path = winit::platform::ohos::drag_drop::file_path(uri).ok_or("Cannot resolve selected save URI")?;
-                        Ok(grants.authorize_save(&app, &path).await?.then(|| FileDialogAnswer::SaveTo(path.to_string_lossy().into_owned())))
-                    }
-                    DialogKind::Folder => {
-                        let paths = grants.persist(&response.files, true)?;
-                        Ok(paths.into_iter().next().map(|p| FileDialogAnswer::FolderTo(p.to_string_lossy().into_owned())))
-                    }
-                    DialogKind::Open => {
-                        let paths = grants.persist(&response.files, false)?;
-                        Ok((!paths.is_empty())
-                            .then(|| FileDialogAnswer::Paths(paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())))
-                    }
-                }
-            }
-            .await;
-            match result {
-                Ok(answer) => reply.send(answer),
-                Err(error) => {
-                    log::error!("Pixrune file dialog failed: {error}");
-                    reply.send(Some(FileDialogAnswer::Unavailable(error)));
-                }
-            }
-        });
-    })
+pub(super) fn authorize_write(_: &OpenHarmonyApp, grants: &Grants, path: &Path) -> Result<(), String> {
+    if grants.can_save(path) { Ok(()) } else { Err(format!("No write grant for {}", path.display())) }
 }
