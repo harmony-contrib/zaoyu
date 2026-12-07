@@ -1,0 +1,20 @@
+[package]
+name = "zaoyu-ohos-common"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Shared OpenHarmony runtime helpers for Zaoyu ability crates"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+log = { workspace = true }
+openharmony-ability = { workspace = true }
+winit = { workspace = true }

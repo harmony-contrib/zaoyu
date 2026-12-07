@@ -2,11 +2,7 @@
 
 use cadcraft_ui_egui::CadApp;
 use openharmony_ability::OpenHarmonyApp;
-use std::{
-    path::PathBuf,
-    sync::{Arc, OnceLock},
-    time::SystemTime,
-};
+use std::{path::PathBuf, sync::OnceLock, time::SystemTime};
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -101,21 +97,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     options.stencil_buffer = 8;
     match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/dimrune-128.png")) {
         Ok(icon) => options.viewport = options.viewport.with_icon(icon),

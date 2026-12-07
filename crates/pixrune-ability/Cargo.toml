@@ -18,6 +18,7 @@ default = []
 ohos-control = ["dep:tempfile"]
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+zaoyu-ohos-common = { workspace = true }
 tempfile = { workspace = true, optional = true }
 log = { workspace = true }
 openharmony-ability = { workspace = true }

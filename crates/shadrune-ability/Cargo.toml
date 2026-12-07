@@ -17,6 +17,7 @@ workspace = true
 default = []
 
 [target."cfg(target_env = \"ohos\")".dependencies]
+zaoyu-ohos-common = { workspace = true }
 materialcraft-engine = { workspace = true }
 materialcraft-ui-egui = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "persistence", "default_fonts", "clipboard", "links"] }

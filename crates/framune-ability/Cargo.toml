@@ -17,6 +17,7 @@ workspace = true
 default = []
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+zaoyu-ohos-common = { workspace = true }
 figcraft-engine = { workspace = true }
 figcraft-ui-egui = { workspace = true }
 figcraft-text = { workspace = true }

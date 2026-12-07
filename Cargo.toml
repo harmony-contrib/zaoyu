@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*-ability"]
-default-members = ["crates/*-ability"]
+members = ["crates/*-ability", "crates/zaoyu-ohos-common"]
+default-members = ["crates/*-ability", "crates/zaoyu-ohos-common"]
 
 [workspace.package]
 version = "0.21.0"
@@ -11,6 +11,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+zaoyu-ohos-common = { path = "crates/zaoyu-ohos-common" }
 photocraft-engine = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "ad8b26fcf75c29acee4ed0c55661b5ce9c3220c4" }
 photocraft-ui-egui = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "ad8b26fcf75c29acee4ed0c55661b5ce9c3220c4" }
 photocraft-doc = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "ad8b26fcf75c29acee4ed0c55661b5ce9c3220c4" }

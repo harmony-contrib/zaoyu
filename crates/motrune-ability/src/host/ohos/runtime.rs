@@ -62,8 +62,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         ..Default::default()
     };
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
+        zaoyu_ohos_common::gpu::configure_gl_instance(setup);
         let descriptor = Arc::clone(&setup.device_descriptor);
         setup.device_descriptor = Arc::new(move |adapter| {
             let mut descriptor = descriptor(adapter);
@@ -71,9 +70,6 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             descriptor.required_limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d.min(16384);
             descriptor
         });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
     }
     eframe::run_native(
         "Motrune",
