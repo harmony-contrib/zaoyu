@@ -1,9 +1,13 @@
 //! HarmonyOS lifecycle and services for the pinned WordCraft editor.
 #![forbid(unsafe_code)]
 
+mod files;
 mod logging;
+#[path = "../../shared/ohos_files.rs"]
+mod picker;
 mod preferences;
 
+use craft_quilrune as framework;
 use craft_quilrune::ui::shell::embed;
 use openharmony_ability::OpenHarmonyApp;
 use std::{path::PathBuf, sync::Arc};
@@ -22,6 +26,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&directory.join("fonts"));
     log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
+
+    let grants = Arc::new(files::Grants::new(directory.clone()));
+    grants.restore();
+    let file_ability = ability.clone();
 
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
@@ -55,7 +63,14 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             if let Err(error) = session.enable_recovery(directory.join("recovery"), Arc::new(move || ctx.request_repaint())) {
                 log::warn!("local recovery unavailable: {error}");
             }
-            let mut app = WordApp::new(session, services);
+            let host = Arc::new(
+                craft_quilrune::host::Host::builder(wordcraft_ui_egui::APP)
+                    .files(Arc::new(picker::Picker::new(file_ability, Arc::clone(&grants), cc.egui_ctx.clone())))
+                    .i18n(wordcraft_ui_egui::i18n::catalogs())
+                    .lang(craft_quilrune::i18n::Lang::EN)
+                    .build(),
+            );
+            let mut app = WordApp::new(session, services).with_host(host);
             app.ui.theme = wordcraft_ui_egui::theme::Appearance::Dark;
             if let Some(bytes) = preferences::read(&directory) {
                 if let Some(ui) = UiState::from_json(&bytes) {

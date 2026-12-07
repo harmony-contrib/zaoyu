@@ -17,6 +17,7 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
     let picture_ctx = ctx.clone();
     let save_ability = ability.clone();
     let save_grants = Arc::clone(grants);
+    let save_ctx = ctx.clone();
     let url_ability = ability.clone();
     let clipboard = Clipboard::new(ability.clone());
     let image = clipboard.clone();
@@ -35,7 +36,7 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
             files::open_async(picture_ability.clone(), Arc::clone(&picture_grants), inbox, picture_ctx.clone(), true);
         })),
         inbox: Some(inbox),
-        save_dialog: Some(Box::new(move |suggested| files::save_dialog(&save_ability, &save_grants, suggested))),
+        save_dialog: Some(Box::new(move |suggested| files::save_dialog(&save_ability, &save_grants, &save_ctx, suggested))),
         copy_html: Some(Box::new(move |html, text| clipboard.copy_html(html, text))),
         paste_html: Some(Box::new(move || html.read("text/html"))),
         paste_image: Some(Box::new(move || image.read_image())),

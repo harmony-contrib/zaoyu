@@ -89,6 +89,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let icon = eframe::icon_data::from_png_bytes(ICON_PNG).map_err(|error| format!("Cannot decode the Modune icon: {error}"))?;
 
+    // Settings::save writes to Settings::path(). Pin it in-process to the same application data
+    // directory the session uses so saves never fall back to a sandboxed user config dir with EPERM.
+    craft_anything_engine::settings::set_config_dir(Some(directory.clone()));
     let mut session = craft_anything_engine::Session::isolated(&directory);
     let plugins = craft_anything_engine::plugins::install(&mut session);
     let mut layer_tools = craft_anything_ai::tools();

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![cfg(target_env = "ohos")]
 
+mod files;
 mod logging;
 mod ohos;
 

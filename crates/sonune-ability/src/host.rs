@@ -1,12 +1,13 @@
 //! HarmonyOS lifecycle and services for the pinned SoundCraft editor.
 #![forbid(unsafe_code)]
 
+mod files;
 mod logging;
 mod preferences;
 
 use openharmony_ability::OpenHarmonyApp;
 use soundcraft_ui_egui::{Branding, Services, SoundApp, UiState, docking};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::install();
@@ -21,6 +22,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             log::warn!("could not create {name} directory: {error}");
         }
     }
+
+    let grants = Arc::new(files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
 
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
@@ -47,6 +52,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     icon_png: include_bytes!("../../../branding/sonune-128.png"),
                     attribution: "Sonune · 造隅。Based on SoundCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
+                file_dialog: Some(files::file_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 ..Default::default()
             };
             let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, services);

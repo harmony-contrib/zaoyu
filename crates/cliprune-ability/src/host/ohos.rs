@@ -122,6 +122,25 @@ fn local_offset(unix_seconds: i64) -> i32 {
     chrono::DateTime::from_timestamp(unix_seconds, 0).map_or(0, |time| time.with_timezone(&chrono::Local).offset().local_minus_utc())
 }
 
+/// Whether `path` is a folder this process can actually create files in.
+fn writable_dir(path: &str) -> bool {
+    static PROBE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let path = std::path::Path::new(path.trim());
+    if !path.is_dir() {
+        return false;
+    }
+    let seq = PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = path.join(format!(".cliprune-write-test-{}-{seq}", std::process::id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(file) => {
+            drop(file);
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = install_logger();
     let directory = ability
@@ -187,6 +206,25 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 log::warn!("Cannot open demo project: {error}");
             }
             let mut app = FilmcraftApp::new(session);
+            // FilmCraft defaults the export folder to the OS home, which is not writable in the
+            // HarmonyOS sandbox (and often does not exist): exports then fail silently. Use a
+            // writable folder inside the app's data directory unless the saved one works.
+            let exports = directory.join("exports");
+            let _ = std::fs::create_dir_all(&exports);
+            if !writable_dir(&app.ui.export.location) {
+                app.ui.export.location = exports.to_string_lossy().into_owned();
+            }
+            // Quick Export keeps a full file path; a stale one from the unwritable home must go too.
+            let quick = app.ui.export.quick_path.trim().to_owned();
+            let quick_dir = if quick.ends_with(['/', '\\']) {
+                quick.clone()
+            } else {
+                std::path::Path::new(&quick).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default()
+            };
+            if quick.is_empty() || !writable_dir(&quick_dir) {
+                app.ui.export.quick_path = format!("{}/", exports.to_string_lossy());
+            }
+            log::info!("Cliprune export folder: {}", app.ui.export.location);
             let (error_tx, errors) = mpsc::channel();
             app.hooks = hooks(&ability, &grants, &cc.egui_ctx, &error_tx);
             if let Some(error) = persistence_error.or(startup_error) {
@@ -198,7 +236,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 app.set_wgpu(state);
             }
             log::info!("Cliprune OpenHarmony editor ready");
-            Ok(Box::new(OhosApp { app, grants, events, errors, error_tx, failure: None }))
+            Ok(Box::new(OhosApp { app, grants, events, errors, error_tx, failure: None, reported_jobs: Default::default() }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -211,6 +249,7 @@ struct OhosApp {
     errors: mpsc::Receiver<String>,
     error_tx: mpsc::Sender<String>,
     failure: Option<String>,
+    reported_jobs: std::collections::VecDeque<u64>,
 }
 
 impl OhosApp {
@@ -248,6 +287,39 @@ impl OhosApp {
                         }
                     }
                     Err(error) => self.app.ui.status = error,
+                }
+            }
+        }
+        self.report_jobs();
+    }
+
+    /// FilmCraft keeps a finished job's error in `job.result` but only shows it for preview
+    /// renders, so a failed export looks like nothing happened. Surface it once per job.
+    fn report_jobs(&mut self) {
+        use std::sync::atomic::Ordering;
+        const MAX_REPORTED_JOBS: usize = 256;
+        for job in &self.app.session.jobs {
+            if !job.progress.finished.load(Ordering::Relaxed) {
+                continue;
+            }
+            let result = job.result.lock().unwrap_or_else(|error| error.into_inner()).clone();
+            let Some(result) = result else { continue };
+            if self.reported_jobs.contains(&job.id) {
+                continue;
+            }
+            if self.reported_jobs.len() >= MAX_REPORTED_JOBS {
+                self.reported_jobs.pop_front();
+            }
+            self.reported_jobs.push_back(job.id);
+            match result {
+                Ok(report) => {
+                    if job.label.starts_with("Export") || job.label.starts_with("Quick Export") {
+                        log::info!("{} wrote {} ({} bytes)", job.label, report.path, report.bytes);
+                    }
+                }
+                Err(error) => {
+                    log::error!("{} failed: {error}", job.label);
+                    self.app.ui.status = format!("{} failed: {error}", job.label);
                 }
             }
         }

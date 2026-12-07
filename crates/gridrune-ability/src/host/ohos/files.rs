@@ -63,6 +63,9 @@ impl Grants {
     }
 
     pub fn persist(&self, uris: &[String], write: bool) -> Result<Vec<PathBuf>, String> {
+        if uris.is_empty() {
+            return Ok(Vec::new());
+        }
         if uris.len() > 256
             || uris.iter().any(|uri| uri.len() > 16 * 1024)
             || self.uris.lock().unwrap_or_else(PoisonError::into_inner).len().saturating_add(uris.len()) > 4096
@@ -206,11 +209,13 @@ const SAVE_FILTERS: &[(&str, &str)] = &[
 pub fn save_dialog(
     ability: &OpenHarmonyApp,
     grants: &Arc<Grants>,
+    ctx: &egui::Context,
     suggested: &str,
 ) -> std::sync::mpsc::Receiver<gridcraft_ui_egui::SaveDialogAnswer> {
     let (tx, rx) = std::sync::mpsc::channel();
     let ability = ability.clone();
     let grants = Arc::clone(grants);
+    let ctx = ctx.clone();
     let suggested = Path::new(suggested);
     let extension = suggested
         .extension()
@@ -236,6 +241,7 @@ pub fn save_dialog(
         }
         .await;
         let _ = tx.send(result);
+        ctx.request_repaint();
     });
     rx
 }
