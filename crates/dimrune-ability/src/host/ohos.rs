@@ -88,8 +88,11 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     install_io();
     cadcraft_engine::settings_dir::set(Some(directory.clone()));
+    let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
     let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
+        openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
             .with_title("Dimrune")
             .with_app_id("com.richerfu.dimrune")
@@ -101,21 +104,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     options.stencil_buffer = 8;
     match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/dimrune-128.png")) {
         Ok(icon) => options.viewport = options.viewport.with_icon(icon),
@@ -127,9 +116,8 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
-            let ctx = cc.egui_ctx.clone();
             let services = cadcraft_ui_egui::Services {
-                file_dialog: Some(Box::new(move |request| file_dialog(ability.clone(), ctx.clone(), request))),
+                file_dialog: Some(crate::host::files::file_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 branding: Some(cadcraft_ui_egui::Branding {
                     name: "Dimrune",
                     icon_png: include_bytes!("../../../../branding/dimrune-128.png"),
@@ -159,45 +147,6 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }),
     )
     .map_err(|error| error.to_string())
-}
-
-fn file_dialog(
-    ability: OpenHarmonyApp,
-    ctx: egui::Context,
-    request: cadcraft_ui_egui::FileDialogRequest,
-) -> std::sync::mpsc::Receiver<cadcraft_ui_egui::FileDialogAnswer> {
-    use cadcraft_ui_egui::FileDialogRequest;
-    use winit::platform::ohos::{
-        drag_drop, file_access,
-        plugins::files::{FileDialogFilter, FileDialogOptions, FilesExt as _},
-        task,
-    };
-    let writable = matches!(request, FileDialogRequest::Save { .. });
-    let options = match request {
-        FileDialogRequest::Open => {
-            FileDialogOptions::new("open-file").filters(vec![FileDialogFilter::new().name("Drawings").pattern("dwg;dxf;dwt;svg;svgz;pdf")])
-        }
-        FileDialogRequest::Save { suggested } => FileDialogOptions::new("save-file").suggested_name(suggested),
-        FileDialogRequest::Lisp { dir } => {
-            let options = FileDialogOptions::new("open-file").filters(vec![FileDialogFilter::new().name("AutoLISP").pattern("lsp")]);
-            match drag_drop::file_uri(std::path::Path::new(&dir)) {
-                Some(uri) => options.default_location(uri),
-                None => options,
-            }
-        }
-    };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    task::spawn(async move {
-        let answer = async {
-            let selection = ability.show_file_dialog(options).await.map_err(|error| error.to_string())?;
-            let paths = file_access::persist_paths(&selection.files, writable)?;
-            Ok(paths.first().map(|path| path.to_string_lossy().into_owned()))
-        }
-        .await;
-        let _ = sender.send(answer);
-        ctx.request_repaint();
-    });
-    receiver
 }
 
 /// Keep the engine's format hooks identical to CADCraft's native host.

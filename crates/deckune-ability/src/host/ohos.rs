@@ -86,8 +86,11 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             Err(error) => log::warn!("no log file: {error}"),
         }
     }
+    let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
+    grants.restore();
+    let pick_ability = ability.clone();
     let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
+        openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
             .with_title("Deckune")
             .with_app_id("com.richerfu.deckune")
@@ -99,21 +102,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/deckune-128.png")) {
         Ok(icon) => options.viewport = options.viewport.with_icon(icon),
         Err(error) => log::warn!("could not load Deckune icon: {error}"),
@@ -130,7 +119,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     attribution: "Deckune · 造隅。Based on DeckCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 initial_brightness: Some(deckcraft_ui_egui::theme::Brightness::Dark),
-                save_dialog: Some(Box::new(move |name| save_dialog(&ability, name))),
+                save_dialog: Some(crate::host::files::save_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
                 write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
                 ..Default::default()
@@ -179,25 +168,4 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.app.leave();
     }
-}
-
-fn save_dialog(ability: &OpenHarmonyApp, suggested: &str) -> std::sync::mpsc::Receiver<deckcraft_ui_egui::SaveDialogAnswer> {
-    use winit::platform::ohos::{
-        file_access,
-        plugins::files::{FileDialogOptions, FilesExt as _},
-        task,
-    };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let options = FileDialogOptions::new("save-file").suggested_name(suggested.to_owned());
-    let ability = ability.clone();
-    task::spawn(async move {
-        let answer = async {
-            let selection = ability.show_file_dialog(options).await.map_err(|e| e.to_string())?;
-            let paths = file_access::persist_paths(&selection.files, true)?;
-            Ok(paths.first().map(|path| path.to_string_lossy().into_owned()))
-        }
-        .await;
-        let _ = tx.send(answer);
-    });
-    rx
 }

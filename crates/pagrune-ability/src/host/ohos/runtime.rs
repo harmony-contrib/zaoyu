@@ -267,17 +267,13 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         ..Default::default()
     };
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
+        zaoyu_ohos_common::gpu::configure_gl_instance(setup);
         let device_descriptor = Arc::clone(&setup.device_descriptor);
         setup.device_descriptor = Arc::new(move |adapter| {
             let mut descriptor = device_descriptor(adapter);
             descriptor.required_limits = surface_texture_limits(descriptor.required_limits, &adapter.limits());
             descriptor
         });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
     }
 
     restored.join().map_err(|_| "Could not restore saved file permissions")?;

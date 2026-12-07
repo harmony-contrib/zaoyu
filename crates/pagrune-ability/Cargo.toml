@@ -18,6 +18,7 @@ default = []
 ohos-control = []
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+zaoyu-ohos-common = { workspace = true }
 log = { workspace = true }
 openharmony-ability = { workspace = true }
 openharmony-ability-derive = { workspace = true }

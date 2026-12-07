@@ -89,6 +89,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let icon = eframe::icon_data::from_png_bytes(ICON_PNG).map_err(|error| format!("Cannot decode the Modune icon: {error}"))?;
 
+    // Settings::save writes to Settings::path(). Pin it in-process to the same application data
+    // directory the session uses so saves never fall back to a sandboxed user config dir with EPERM.
+    craft_anything_engine::settings::set_config_dir(Some(directory.clone()));
     let mut session = craft_anything_engine::Session::isolated(&directory);
     let plugins = craft_anything_engine::plugins::install(&mut session);
     let mut layer_tools = craft_anything_ai::tools();
@@ -110,21 +113,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Modune",
         options,

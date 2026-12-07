@@ -17,6 +17,7 @@ workspace = true
 default = []
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+zaoyu-ohos-common = { workspace = true }
 deckcraft-engine = { workspace = true }
 deckcraft-ui-egui = { workspace = true }
 deckcraft-fonts = { workspace = true }

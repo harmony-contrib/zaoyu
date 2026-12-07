@@ -17,6 +17,7 @@ workspace = true
 default = []
 
 [target."cfg(target_env = \"ohos\")".dependencies]
+zaoyu-ohos-common = { workspace = true }
 texturecraft-engine = { workspace = true }
 texturecraft-ui-egui = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "persistence", "default_fonts", "clipboard", "links"] }

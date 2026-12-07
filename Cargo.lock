@@ -2111,6 +2111,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -16050,6 +16051,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -16475,6 +16477,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -19210,6 +19213,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -20181,6 +20185,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -22040,6 +22045,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -22685,6 +22691,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -23187,6 +23194,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -23214,6 +23222,7 @@ dependencies = [
  "pollster 0.4.0",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -25376,6 +25385,7 @@ dependencies = [
  "serde",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -26736,6 +26746,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -27267,6 +27278,7 @@ dependencies = [
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-ui-egui",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -29074,6 +29086,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -29556,6 +29569,7 @@ dependencies = [
  "soundcraft-engine",
  "soundcraft-ui-egui",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -30882,6 +30896,7 @@ dependencies = [
  "texturecraft-engine",
  "texturecraft-ui-egui",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -31895,6 +31910,7 @@ dependencies = [
  "vectorcraft-text",
  "vectorcraft-ui-egui",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -32519,6 +32535,7 @@ dependencies = [
  "openharmony-ability-derive",
  "serde_json",
  "winit",
+ "zaoyu-ohos-common",
 ]
 
 [[package]]
@@ -34764,6 +34781,17 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
+]
+
+[[package]]
+name = "zaoyu-ohos-common"
+version = "0.21.0"
+dependencies = [
+ "eframe",
+ "log",
+ "openharmony-ability",
+ "serde_json",
+ "winit",
 ]
 
 [[package]]

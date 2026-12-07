@@ -17,6 +17,7 @@ workspace = true
 default = []
 
 [target.'cfg(target_env = "ohos")'.dependencies]
+zaoyu-ohos-common = { workspace = true }
 lightcraft-engine = { workspace = true }
 lightcraft-ui-egui = { workspace = true }
 lightcraft-raster = { workspace = true }

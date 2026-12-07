@@ -64,22 +64,7 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         system_font_fallback: false,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        // PdfCraft also requests the supported surface size for high-density tablet windows.
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     // Activating saved policies must finish before recent files or a launch Want are opened.
     restored.join().map_err(|_| "Could not restore saved file permissions")?;
     vectorcraft_engine::guard::catch_panic(|| {

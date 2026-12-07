@@ -1,9 +1,13 @@
 //! HarmonyOS lifecycle and services for the pinned WordCraft editor.
 #![forbid(unsafe_code)]
 
+mod files;
 mod logging;
+#[path = "../../shared/ohos_files.rs"]
+mod picker;
 mod preferences;
 
+use craft_quilrune as framework;
 use craft_quilrune::ui::shell::embed;
 use openharmony_ability::OpenHarmonyApp;
 use std::{path::PathBuf, sync::Arc};
@@ -23,6 +27,10 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&directory.join("fonts"));
     log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
 
+    let grants = Arc::new(files::Grants::new(directory.clone()));
+    grants.restore();
+    let file_ability = ability.clone();
+
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
         viewport: egui::ViewportBuilder::default()
@@ -35,21 +43,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.flags =
-            setup.instance_descriptor.flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
-        let device_descriptor = Arc::clone(&setup.device_descriptor);
-        setup.device_descriptor = Arc::new(move |adapter| {
-            let mut descriptor = device_descriptor(adapter);
-            let supported = adapter.limits();
-            descriptor.required_limits = descriptor.required_limits.or_worse_values_from(&supported);
-            descriptor.required_limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
-            descriptor
-        });
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        }
-    }
+    zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Quilrune",
         options,
@@ -69,7 +63,14 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             if let Err(error) = session.enable_recovery(directory.join("recovery"), Arc::new(move || ctx.request_repaint())) {
                 log::warn!("local recovery unavailable: {error}");
             }
-            let mut app = WordApp::new(session, services);
+            let host = Arc::new(
+                craft_quilrune::host::Host::builder(wordcraft_ui_egui::APP)
+                    .files(Arc::new(picker::Picker::new(file_ability, Arc::clone(&grants), cc.egui_ctx.clone())))
+                    .i18n(wordcraft_ui_egui::i18n::catalogs())
+                    .lang(craft_quilrune::i18n::Lang::EN)
+                    .build(),
+            );
+            let mut app = WordApp::new(session, services).with_host(host);
             app.ui.theme = wordcraft_ui_egui::theme::Appearance::Dark;
             if let Some(bytes) = preferences::read(&directory) {
                 if let Some(ui) = UiState::from_json(&bytes) {
