@@ -13,7 +13,10 @@ use std::{
     sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
-use winit::platform::ohos::{events::PlatformEvent, plugins::url::UrlExt as _};
+use winit::platform::ohos::{
+    events::PlatformEvent,
+    plugins::{files::FilesExt as _, url::UrlExt as _},
+};
 
 struct OhosLogger(crate::host::logging::AppLogger);
 

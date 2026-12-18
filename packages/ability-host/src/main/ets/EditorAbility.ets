@@ -8,7 +8,6 @@ import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
 import { PermissionPlugin } from '@ohos-rs/ability-plugin-permission';
 import { MenuPlugin } from '@ohos-rs/ability-plugin-menu';
 import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
-import { ProcessPlugin } from '@ohos-rs/ability-plugin-process';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
 import { AccessibilityPlugin } from '@ohos-rs/ability-plugin-accessibility';
 
@@ -25,7 +24,6 @@ export function editorPlugins(scheme: string): LazyPlugin[] {
   return [
     new LazyPlugin(() => new MenuPlugin()),
     new LazyPlugin(() => new NotificationPlugin({ scheme: scheme })),
-    new LazyPlugin(() => new ProcessPlugin()),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new AccessibilityPlugin()),
     new LazyPlugin(() => new PermissionPlugin()),

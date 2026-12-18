@@ -41,7 +41,7 @@ impl Grants {
             }
             let policy = permissions::PolicyInfo { uri: uri.clone(), operation_mode: mode };
             match permissions::activate_permission(&[policy]) {
-                Ok(failed) if failed.is_empty() => self.track(&uri, mode),
+                Ok(()) => self.track(&uri, mode),
                 _ => log::warn!("A saved file grant is no longer available; select the file again"),
             }
         }
