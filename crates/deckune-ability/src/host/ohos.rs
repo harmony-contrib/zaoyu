@@ -4,9 +4,12 @@ use deckcraft_ui_egui::SlideApp;
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
+use winit::platform::ohos::events::PlatformEvent;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../branding/deckune-128.png");
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -87,44 +90,60 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
     let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
-    grants.restore();
+    if let Err(error) = grants.restore_async("deckune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
     let pick_ability = ability.clone();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
+    let events = winit::platform::ohos::events::subscribe();
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Deckune")
             .with_app_id("com.richerfu.deckune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Deckune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
-    match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/deckune-128.png")) {
-        Ok(icon) => options.viewport = options.viewport.with_icon(icon),
-        Err(error) => log::warn!("could not load Deckune icon: {error}"),
-    }
     eframe::run_native(
         "Deckune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let initial_brightness = match system_cfg.theme {
+                Some(zaoyu_ohos_common::config::SystemTheme::Light) => deckcraft_ui_egui::theme::Brightness::Light,
+                _ => deckcraft_ui_egui::theme::Brightness::Dark,
+            };
             let services = deckcraft_ui_egui::Services {
                 branding: Some(deckcraft_ui_egui::Branding {
                     name: "Deckune",
-                    icon_png: include_bytes!("../../../../branding/deckune-128.png"),
+                    icon_png: ICON_PNG,
                     attribution: "Deckune · 造隅。Based on DeckCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
-                initial_brightness: Some(deckcraft_ui_egui::theme::Brightness::Dark),
+                initial_brightness: Some(initial_brightness),
                 save_dialog: Some(crate::host::files::save_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
                 write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
                 ..Default::default()
             };
             let mut app = SlideApp::new_embedded(&cc.egui_ctx, &directory, services)?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            if (app.ui.language.is_empty() || app.ui.language.eq_ignore_ascii_case("auto"))
+                && let Some(lang) = system_cfg.language.as_deref().and_then(deckcraft_ui_egui::i18n::normalize_pref)
+            {
+                app.ui.language = lang.to_owned();
+            }
             app.session.recovery_dir = Some(directory.join("recovery"));
             match app.session.execute("file.recovery.open", &serde_json::json!({})) {
                 Ok(value) => {
@@ -136,7 +155,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             }
             app.open_backstage(deckcraft_ui_egui::backstage::Page::Home);
             log::info!("Deckune OpenHarmony workbench ready");
-            Ok(Box::new(App { app }))
+            Ok(Box::new(App { app, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -144,10 +163,23 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
 
 struct App {
     app: SlideApp,
+    grants: Arc<crate::host::files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let paths: Vec<String> = zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants)
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        if !paths.is_empty() {
+            let errors = self.app.open_from_system(&paths);
+            for (path, error) in errors {
+                log::warn!("Could not open Want file {path}: {error}");
+                self.app.set_status(format!("Could not open {path}: {error}"));
+            }
+        }
         self.app.logic(ctx);
     }
 

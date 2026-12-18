@@ -5,9 +5,11 @@ use openharmony_ability::OpenHarmonyApp;
 use pdfcraft_ui_egui::{Clip, OhosClipboardHooks, OsEvent, PdfCraftApp};
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, OnceLock, PoisonError},
-    time::SystemTime,
+    sync::{Arc, Mutex, OnceLock, PoisonError, mpsc},
+    time::{Duration, SystemTime},
 };
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pagrune-128.png");
 use winit::platform::ohos::{
     events::PlatformEvent, plugins::clipboard::ClipboardClient, plugins::permission::PermissionExt as _, task::CommandQueue,
 };
@@ -227,10 +229,14 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
 
     let grants = Arc::new(files::Grants::new(directory.clone()));
+    let (ready_tx, ready) = mpsc::channel();
     let startup_grants = Arc::clone(&grants);
-    let restored = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("pagrune-grants".into())
-        .spawn(move || startup_grants.restore())
+        .spawn(move || {
+            startup_grants.restore();
+            let _ = ready_tx.send(());
+        })
         .map_err(|error| error.to_string())?;
 
     {
@@ -249,15 +255,21 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     });
     install_clipboard_hooks(&ability);
 
+    let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Pagrune")
             .with_app_id("com.richerfu.pagrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Pagrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("app.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -273,19 +285,22 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         });
     }
 
-    restored.join().map_err(|_| "Could not restore saved file permissions")?;
     let result = eframe::run_native(
         "Pagrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let mut app = PdfCraftApp::new();
             app.branding = Some(pdfcraft_ui_egui::Branding {
                 name: "Pagrune",
-                icon_png: include_bytes!("../../../../../branding/pagrune-128.png"),
+                icon_png: ICON_PNG,
                 attribution: "Pagrune is an independent HarmonyOS adaptation of PdfCraft. MIT OR Apache-2.0. Upstream contributors retain their copyrights.",
             });
             app.units = pdfcraft_ui_egui::units::Unit::system();
+            if let Some(lang) = &system_cfg.language {
+                app.language = lang.clone();
+            }
             if let Some(json) = cc.storage.and_then(|s| s.get_string("pdfcraft")) {
                 app.restore(&json);
             }
@@ -329,10 +344,64 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     Err(e) => log::warn!("could not start UI control channel: {e}"),
                 }
             }
-            app.reopen_last_files(&[]);
             log::info!("Pagrune OpenHarmony workbench ready");
-            Ok(Box::new(app))
+            Ok(Box::new(StartupApp { ready, app, restored: false }))
         }),
     );
     result.map_err(|e| e.to_string())
+}
+
+/// Restore persisted file grants asynchronously before reopening recent files so startup never blocks.
+struct StartupApp {
+    ready: mpsc::Receiver<()>,
+    app: PdfCraftApp,
+    restored: bool,
+}
+
+impl eframe::App for StartupApp {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.app.save(storage);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !self.restored {
+            match self.ready.try_recv() {
+                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => {
+                    self.restored = true;
+                    self.app.reopen_last_files(&[]);
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                    return;
+                }
+            }
+        }
+        self.app.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.restored {
+            self.app.ui(ui, frame);
+        } else {
+            zaoyu_ohos_common::splash::paint_startup_splash(
+                ui,
+                ICON_PNG,
+                "Pagrune",
+                "PdfCraft · 造隅阅编",
+                egui::Color32::from_rgb(0x9E, 0x39, 0x46),
+                "Restoring file access…",
+                false,
+            );
+        }
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if self.restored {
+            self.app.raw_input_hook(ctx, raw);
+        }
+    }
+
+    fn on_exit(&mut self) {
+        self.app.on_exit();
+    }
 }

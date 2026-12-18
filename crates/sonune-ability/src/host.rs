@@ -7,7 +7,13 @@ mod preferences;
 
 use openharmony_ability::OpenHarmonyApp;
 use soundcraft_ui_egui::{Branding, Services, SoundApp, UiState, docking};
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{Arc, mpsc},
+};
+use winit::platform::ohos::events::PlatformEvent;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../branding/sonune-128.png");
 
 pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::install();
@@ -24,16 +30,27 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
 
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    grants.restore();
+    if let Err(error) = grants.restore_async("sonune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
     let pick_ability = ability.clone();
+    let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
+    let events = winit::platform::ohos::events::subscribe();
 
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Sonune")
             .with_app_id("com.richerfu.sonune")
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([960.0, 600.0]),
+            .with_min_inner_size([960.0, 600.0])
+            .with_drag_and_drop(true),
+        ICON_PNG,
+        "Sonune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -46,22 +63,30 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             soundcraft_ui_egui::framework::install(&cc.egui_ctx, false)?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let services = Services {
                 branding: Some(Branding {
                     name: "Sonune",
-                    icon_png: include_bytes!("../../../branding/sonune-128.png"),
+                    icon_png: ICON_PNG,
                     attribution: "Sonune · 造隅。Based on SoundCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 file_dialog: Some(files::file_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 ..Default::default()
             };
             let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, services);
+            app.ui.theme = match system_cfg.theme {
+                Some(zaoyu_ohos_common::config::SystemTheme::Light) => soundcraft_ui_egui::theme::ThemeMode::Light,
+                _ => soundcraft_ui_egui::theme::ThemeMode::Dark,
+            };
+            if let Some(lang) = system_cfg.language.as_deref().and_then(soundcraft_ui_egui::localization::Language::parse) {
+                app.ui.language = lang;
+            }
             app.autosave_dir = Some(directory.join("Autosave"));
             app.preset_dir = Some(directory.join("Presets"));
             app.leftovers = soundcraft_engine::autosave::leftovers(&directory.join("Autosave"));
             load_preferences(&mut app, &directory);
             log::info!("Sonune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, directory }))
+            Ok(Box::new(App { app, directory, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -94,6 +119,8 @@ fn load_preferences(app: &mut SoundApp, directory: &std::path::Path) {
 struct App {
     app: SoundApp,
     directory: PathBuf,
+    grants: Arc<files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl App {
@@ -127,6 +154,9 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for path in zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants) {
+            raw.dropped_files.push(Arc::new(zaoyu_ohos_common::grants::DroppedPathFile(path)));
+        }
         self.app.raw_input_hook(ctx, raw);
         self.app.before_input(ctx);
     }

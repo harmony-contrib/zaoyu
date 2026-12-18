@@ -104,6 +104,10 @@ impl Grants {
         self.persist(&response.files, true)?;
         Ok(true)
     }
+
+    pub fn resolve_want(&self, uri: &str) -> Option<PathBuf> {
+        zaoyu_ohos_common::grants::resolve_want_with(uri, |uris, write| self.persist(uris, write))
+    }
 }
 
 pub(super) fn read_picked(path: &Path) -> Result<Vec<u8>, String> {

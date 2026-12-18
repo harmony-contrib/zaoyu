@@ -10,11 +10,9 @@ use std::{
     sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
-use winit::platform::ohos::{
-    events::PlatformEvent,
-    plugins::{clipboard::ClipboardClient, permission::PermissionExt as _},
-    task,
-};
+use winit::platform::ohos::{events::PlatformEvent, task};
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/layrune-128.png");
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -214,14 +212,19 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Layrune")
             .with_app_id("com.richerfu.layrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Layrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -243,7 +246,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let services = Services {
                 branding: Some(designcraft_ui_egui::Branding {
                     name: "Layrune",
-                    icon_png: include_bytes!("../../../../../branding/layrune-128.png"),
+                    icon_png: ICON_PNG,
                     attribution: "Layrune · 造隅。Based on DesignCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 read: Some(Box::new(|path| files::read_bounded(std::path::Path::new(path), 512 << 20))),
@@ -260,11 +263,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     let (app, ctx, tx) = (clipboard_app.clone(), clipboard_ctx.clone(), paste_tx.clone());
                     let focus = ctx.memory(|memory| memory.focused());
                     clipboard_commands.push(async move {
-                        let text = async {
-                            app.request_permission("ohos.permission.READ_PASTEBOARD").await.map_err(|e| e.to_string())?;
-                            ClipboardClient::new(&app).map_err(|e| e.to_string())?.read_text().await.map_err(|e| e.to_string())
-                        }
-                        .await;
+                        let text = zaoyu_ohos_common::clipboard::read_text_async(&app).await;
                         let _ = tx.send(Paste { command, params, document, focus, text });
                         ctx.request_repaint();
                     });
@@ -275,6 +274,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             session.recovery_dir = Some(designcraft_engine::recovery::run_dir(&directory.join("Recovery")).map_err(std::io::Error::other)?);
             let mut app = DesignApp::new(session, services);
             app.install_framework(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let preferences = preferences::Preferences::load(&directory, &mut app);
             #[cfg(feature = "ohos-control")]
             {
@@ -339,13 +339,14 @@ impl eframe::App for StartupApp {
                 app.ui(ui, frame);
             }
         } else {
-            paint_startup_splash(
+            zaoyu_ohos_common::splash::paint_startup_splash(
                 ui,
-                include_bytes!("../../../../../branding/layrune-128.png"),
+                ICON_PNG,
                 "Layrune",
                 "DesignCraft · 造隅版式",
-                egui::Color32::from_rgb(0x7B, 0xB5, 0x1C),
+                egui::Color32::from_rgb(0x62, 0x70, 0x8C),
                 "Restoring file access & fonts…",
+                false,
             );
         }
     }
@@ -363,52 +364,4 @@ impl eframe::App for StartupApp {
             app.on_exit();
         }
     }
-}
-
-fn paint_startup_splash(ui: &mut egui::Ui, icon_png: &[u8], name: &str, subtitle: &str, accent: egui::Color32, status: &str) {
-    let bg = egui::Color32::from_rgb(0x12, 0x13, 0x16);
-    let card_bg = egui::Color32::from_rgb(0x18, 0x1A, 0x1F);
-    let border = egui::Color32::from_rgb(0x2A, 0x2D, 0x35);
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        let card_size = egui::vec2(360.0, 236.0);
-        let card_rect = egui::Rect::from_center_size(rect.center(), card_size);
-        let painter = ui.painter();
-        painter.rect_filled(card_rect, 16.0, card_bg);
-        painter.rect_stroke(card_rect, 16.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-        let bar_rect = egui::Rect::from_min_size(card_rect.min + egui::vec2(16.0, 0.0), egui::vec2(card_size.x - 32.0, 3.0));
-        painter.rect_filled(bar_rect, 2.0, accent);
-
-        let key = egui::Id::unique(("zaoyu_splash_icon", name));
-        let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(key)).or_else(|| {
-            let icon = eframe::icon_data::from_png_bytes(icon_png).ok()?;
-            let size = [usize::try_from(icon.width).ok()?, usize::try_from(icon.height).ok()?];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-            let handle = ui.ctx().load_texture(format!("{name}-splash-icon"), image, egui::TextureOptions::LINEAR);
-            ui.ctx().data_mut(|data| data.insert_temp(key, handle.clone()));
-            Some(handle)
-        });
-
-        let inner = card_rect.shrink2(egui::vec2(24.0, 24.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
-            ui.add_space(6.0);
-            if let Some(texture) = texture {
-                let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(texture.id(), icon_rect, uv, egui::Color32::WHITE);
-            }
-            ui.add_space(12.0);
-            ui.label(egui::RichText::new(name).size(22.0).strong().color(egui::Color32::WHITE));
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(subtitle).size(12.5).color(accent));
-            ui.add_space(18.0);
-            ui.horizontal(|ui| {
-                let width = ui.available_width();
-                ui.add_space(((width - 210.0) * 0.5).max(0.0));
-                ui.spinner();
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(status).size(12.5).color(egui::Color32::from_rgb(0x9A, 0x9D, 0xA6)));
-            });
-        });
-    });
 }

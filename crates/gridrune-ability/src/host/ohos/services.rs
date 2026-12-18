@@ -4,7 +4,6 @@ use super::{clipboard::Clipboard, files};
 use gridcraft_ui_egui::{Inbox, Services};
 use openharmony_ability::OpenHarmonyApp;
 use std::sync::Arc;
-use winit::platform::ohos::{plugins::url::UrlExt as _, task};
 
 pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Context) -> Services {
     let inbox = Inbox::default();
@@ -46,12 +45,9 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
                 log::warn!("Only http, https and mailto links can be opened");
                 return;
             };
-            let future = url_ability.open_url(url.as_str());
-            task::spawn(async move {
-                if let Err(error) = future.await {
-                    log::warn!("Open URL failed: {error}");
-                }
-            });
+            if let Err(error) = zaoyu_ohos_common::url::open_url(&url_ability, url.as_str()) {
+                log::warn!("{error}");
+            }
         })),
         ..Default::default()
     }

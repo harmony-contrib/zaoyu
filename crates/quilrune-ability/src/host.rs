@@ -8,10 +8,17 @@ mod picker;
 mod preferences;
 
 use craft_quilrune as framework;
+use craft_quilrune::platform::open::{FileIntake, IntakeSender};
 use craft_quilrune::ui::shell::embed;
 use openharmony_ability::OpenHarmonyApp;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{Arc, mpsc},
+};
+use winit::platform::ohos::events::PlatformEvent;
 use wordcraft_ui_egui::{Branding, Services, UiState, WordApp};
+
+const ICON_PNG: &[u8] = include_bytes!("../../../branding/quilrune-128.png");
 
 pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::install();
@@ -28,16 +35,27 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
 
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    grants.restore();
+    if let Err(error) = grants.restore_async("quilrune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
     let file_ability = ability.clone();
+    let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
+    let events = winit::platform::ohos::events::subscribe();
 
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Quilrune")
             .with_app_id("com.richerfu.quilrune")
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([760.0, 480.0]),
+            .with_min_inner_size([760.0, 480.0])
+            .with_drag_and_drop(true),
+        ICON_PNG,
+        "Quilrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -49,13 +67,17 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            let wake_ctx = cc.egui_ctx.clone();
+            let (intake, intake_tx) = FileIntake::new(craft_quilrune::host::Wake::new(move || wake_ctx.request_repaint()));
             let services = Services {
                 branding: Some(Branding {
                     name: "Quilrune",
-                    icon_png: include_bytes!("../../../branding/quilrune-128.png"),
+                    icon_png: ICON_PNG,
                     attribution: "Quilrune · 造隅。Based on WordCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 templates_dir: Some(directory.join("Templates")),
+                intake: Some(intake),
                 ..Default::default()
             };
             let mut session = wordcraft_engine::Session::new(wordcraft_doc::Document::new());
@@ -63,15 +85,24 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             if let Err(error) = session.enable_recovery(directory.join("recovery"), Arc::new(move || ctx.request_repaint())) {
                 log::warn!("local recovery unavailable: {error}");
             }
+            let lang = system_cfg
+                .language
+                .as_deref()
+                .and_then(wordcraft_ui_egui::i18n::lang_from_tag)
+                .unwrap_or_else(wordcraft_ui_egui::i18n::system_lang);
+            wordcraft_ui_egui::i18n::apply_language(lang);
             let host = Arc::new(
                 craft_quilrune::host::Host::builder(wordcraft_ui_egui::APP)
                     .files(Arc::new(picker::Picker::new(file_ability, Arc::clone(&grants), cc.egui_ctx.clone())))
                     .i18n(wordcraft_ui_egui::i18n::catalogs())
-                    .lang(craft_quilrune::i18n::Lang::EN)
+                    .lang(lang.craft_lang())
                     .build(),
             );
             let mut app = WordApp::new(session, services).with_host(host);
-            app.ui.theme = wordcraft_ui_egui::theme::Appearance::Dark;
+            app.ui.theme = match system_cfg.theme {
+                Some(zaoyu_ohos_common::config::SystemTheme::Light) => wordcraft_ui_egui::theme::Appearance::Light,
+                _ => wordcraft_ui_egui::theme::Appearance::Dark,
+            };
             if let Some(bytes) = preferences::read(&directory) {
                 if let Some(ui) = UiState::from_json(&bytes) {
                     app.apply_prefs(ui);
@@ -81,7 +112,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             }
             app.start_screen();
             log::info!("Quilrune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, directory }))
+            Ok(Box::new(App { app, directory, grants, events, intake_tx }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -90,6 +121,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
 struct App {
     app: WordApp,
     directory: PathBuf,
+    grants: Arc<files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
+    intake_tx: IntakeSender,
 }
 
 impl App {
@@ -107,6 +141,10 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let opened = zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants);
+        if !opened.is_empty() {
+            self.intake_tx.open(opened);
+        }
         self.app.logic(ctx);
         if self.app.quit_requested && !self.app.printing.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

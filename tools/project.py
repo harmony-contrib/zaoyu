@@ -41,6 +41,7 @@ class Project:
             raise RuntimeError("Duplicate application ID in config/apps.json")
         self.products = tuple(name for name, app in self.apps.items() if app["status"] == "integrated")
         manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        self.suite_version = manifest.get("workspace", {}).get("package", {}).get("version", "0.21.0")
         dependencies = manifest["workspace"]["dependencies"]
         self.sources: dict[str, dict] = {}
         for product in self.products:
@@ -109,6 +110,20 @@ class Project:
         additional = ["-C", "target-feature=+fp16", "-C", "link-arg=--target=aarch64-linux-ohos", "-C", f"link-arg=--sysroot={native / 'sysroot'}"]
         self.env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(([flags] if flags else []) + additional)
 
+    @staticmethod
+    def _lighten_hex(hex_color: str, amount: float = 0.38) -> str:
+        raw = hex_color.lstrip("#")
+        if len(raw) != 6:
+            return "#8CC4BF"
+        try:
+            r, g, b = int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
+        except ValueError:
+            return "#8CC4BF"
+        lr = min(255, int(round(r + (255 - r) * amount)))
+        lg = min(255, int(round(g + (255 - g) * amount)))
+        lb = min(255, int(round(b + (255 - b) * amount)))
+        return f"#{lr:02X}{lg:02X}{lb:02X}"
+
     def catalog(self) -> None:
         apps = self.catalog_data["apps"]
         if len({app["bundleName"] for app in apps}) != len(apps):
@@ -116,14 +131,98 @@ class Project:
         for app in apps:
             if app["bundleName"] != "com.richerfu." + app["id"]:
                 raise RuntimeError(f"Unexpected bundle name for {app['id']}")
-        items = [{"id": a["id"], "english": a["english"], "chinese": a["chinese"],
-                  "available": a["status"] == "integrated",
-                  "status": "可使用" if a["status"] == "integrated" else "尚未推出"} for a in apps]
+
+        spec_path = ROOT / "branding/app-suite/redesign-spec.json"
+        designs: dict[str, dict] = {}
+        if spec_path.is_file():
+            designs = {a["product"]: a for a in json.loads(spec_path.read_text()).get("apps", [])}
+        names_path = ROOT / "branding/app-suite/names.json"
+        names_map: dict[str, dict] = {}
+        if names_path.is_file():
+            names_map = {a["product_slug"]: a for a in json.loads(names_path.read_text()).get("apps", [])}
+
+        items = []
+        meta_entries = []
+        categories: list[str] = []
+        editor_count = 0
+        for a in apps:
+            aid = a["id"]
+            available = a["status"] == "integrated"
+            design = designs.get(aid, {})
+            name_meta = names_map.get(aid, {})
+            color = design.get("bg") or name_meta.get("bg") or "#244D4A"
+            ink_dark = self._lighten_hex(color)
+            symbol = design.get("symbol") or name_meta.get("symbol") or "白泽"
+            category = a.get("category") or name_meta.get("category") or "创作"
+            upstream = a.get("upstreamName") or name_meta.get("old") or a["english"]
+            purpose = name_meta.get("purpose", "")
+            tagline = a.get("tagline") or (f"{upstream} · {purpose}" if purpose else f"{a['chinese']} · 造隅创意套件")
+            blurb = a.get("blurb") or design.get("rationale") or (
+                f"{a['chinese']}面向鸿蒙平板与 2in1，提供{purpose}功能。"
+                if purpose else "Native OpenHarmony creative application powered by Rust and wgpu."
+            )
+            if aid != "nodune":
+                if available:
+                    editor_count += 1
+                if category not in categories:
+                    categories.append(category)
+
+            items.append({
+                "id": aid,
+                "english": a["english"],
+                "chinese": a["chinese"],
+                "available": available,
+                "status": "可使用" if available else "尚未推出",
+                "category": category,
+            })
+
+            has_media_icon = (ROOT / f"AppScope/resources/base/media/{aid}_icon.png").is_file()
+            icon_expr = f"$r('app.media.{aid}_icon')" if has_media_icon else "$r('app.media.app_icon')"
+            meta_entries.append(
+                "  {\n"
+                f"    id: {json.dumps(aid, ensure_ascii=False)},\n"
+                f"    upstream: {json.dumps(upstream, ensure_ascii=False)},\n"
+                f"    category: {json.dumps(category, ensure_ascii=False)},\n"
+                f"    symbol: {json.dumps(symbol, ensure_ascii=False)},\n"
+                f"    tagline: {json.dumps(tagline, ensure_ascii=False)},\n"
+                f"    blurb: {json.dumps(blurb, ensure_ascii=False)},\n"
+                f"    color: {json.dumps(color, ensure_ascii=False)},\n"
+                f"    inkDark: {json.dumps(ink_dark, ensure_ascii=False)},\n"
+                f"    icon: {icon_expr}\n"
+                "  }"
+            )
+
+        version_label = f"v{self.suite_version}"
         source = (
-            "export interface AppItem {\n  id: string;\n  english: string;\n  chinese: string;\n  available: boolean;\n  status: string;\n}\n\n"
-            "export const APPS: AppItem[] = " + json.dumps(items, ensure_ascii=False, indent=2) + ";\n"
+            "// Generated by tools/project.py setup — do not edit by hand.\n\n"
+            "export interface AppItem {\n"
+            "  id: string;\n"
+            "  english: string;\n"
+            "  chinese: string;\n"
+            "  available: boolean;\n"
+            "  status: string;\n"
+            "  category: string;\n"
+            "}\n\n"
+            "export interface SuiteMeta {\n"
+            "  id: string;\n"
+            "  upstream: string;\n"
+            "  category: string;\n"
+            "  symbol: string;\n"
+            "  tagline: string;\n"
+            "  blurb: string;\n"
+            "  color: string;\n"
+            "  inkDark: string;\n"
+            "  icon: Resource;\n"
+            "}\n\n"
+            f"export const SUITE_VERSION: string = {json.dumps(version_label, ensure_ascii=False)};\n"
+            f"export const EDITOR_COUNT: number = {editor_count};\n"
+            f"export const SUITE_CATEGORIES: string[] = {json.dumps(categories, ensure_ascii=False)};\n\n"
+            "export const APPS: AppItem[] = " + json.dumps(items, ensure_ascii=False, indent=2) + ";\n\n"
+            "export const SUITE_META: SuiteMeta[] = [\n" + ",\n".join(meta_entries) + "\n];\n"
         )
-        (ROOT / "entries/nodune/src/main/ets/catalog.ets").write_text(source)
+        target = ROOT / "entries/nodune/src/main/ets/catalog.ets"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source)
 
     def setup(self) -> None:
         self.catalog()

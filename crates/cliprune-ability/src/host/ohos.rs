@@ -13,10 +13,9 @@ use std::{
     sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
-use winit::platform::ohos::{
-    events::PlatformEvent,
-    plugins::{files::FilesExt as _, url::UrlExt as _},
-};
+use winit::platform::ohos::{events::PlatformEvent, plugins::files::FilesExt as _};
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../branding/cliprune-128.png");
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -71,14 +70,17 @@ fn hooks(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Cont
     HostHooks {
         branding: Some(filmcraft_ui_egui::Branding {
             name: "Cliprune",
-            icon_png: include_bytes!("../../../../branding/cliprune-128.png"),
+            icon_png: ICON_PNG,
             attribution: "Cliprune is an independent HarmonyOS adaptation of FilmCraft. MIT OR Apache-2.0. Copyright 2026 ArtCraft Team and the FilmCraft contributors. Upstream contributor and model credits are retained.",
         }),
         run_dialog: Some(files::dialog_runner(ability.clone(), Arc::clone(grants), ctx.clone(), errors.clone())),
         open_url: Some(Box::new(move |url| {
-            let future = url_app.open_url(url);
-            jobs::spawn("url", async move { future.await.map_err(|error| error.to_string()) }, url_ctx.clone(), url_errors.clone());
-            Ok(())
+            let errors = url_errors.clone();
+            let ctx = url_ctx.clone();
+            zaoyu_ohos_common::url::open_url_reporting(&url_app, url, move |error| {
+                let _ = errors.send(format!("Open URL failed: {error}"));
+                ctx.request_repaint();
+            })
         })),
         open_path: Some(Box::new(move |path, reveal| {
             let app = path_app.clone();
@@ -108,15 +110,8 @@ fn hooks(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Cont
             let valid = |value: f64| value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX);
             if valid(x) && valid(y) { Some((x as i32, y as i32)) } else { None }
         })),
-        system_languages: Some(Box::new(move || {
-            let language = language_app.config().language;
-            if language.is_empty() { sys_locale::get_locales().collect() } else { vec![language] }
-        })),
-        system_theme: Some(Box::new(move |_| match theme_app.config().color_mode {
-            openharmony_ability::ColorMode::Dark => Some(egui::Theme::Dark),
-            openharmony_ability::ColorMode::Light => Some(egui::Theme::Light),
-            _ => None,
-        })),
+        system_languages: Some(Box::new(move || zaoyu_ohos_common::config::system_languages(&language_app))),
+        system_theme: Some(Box::new(move |_| zaoyu_ohos_common::config::system_egui_theme(&theme_app))),
         ..Default::default()
     }
 }
@@ -170,14 +165,19 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let startup_error = grants.restore().err();
     // Subscribe before creating the surface so the launch Want is retained.
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Cliprune")
             .with_app_id("com.richerfu.cliprune")
             .with_inner_size([1600.0, 980.0])
             .with_min_inner_size([900.0, 560.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Cliprune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -191,6 +191,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             cc.egui_ctx.set_embed_viewports(true);
             filmcraft_ui_egui::framework::install(&cc.egui_ctx, "com.richerfu.cliprune")
                 .map_err(|error| format!("Could not install the Cliprune UI: {error}"))?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             filmcraft_ui_egui::install_ime_reset_callbacks(&cc.egui_ctx);
             let mut session = Session::default();
             let mut config = AutosaveConfig::new(&directory);

@@ -8,10 +8,11 @@ use lightcraft_ui_egui::{LightcraftApp, Services};
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, mpsc},
     time::Duration,
 };
 use winit::platform::ohos::{
+    events::PlatformEvent,
     plugins::files::{FileDialogFilter, FileDialogOptions},
     task,
 };
@@ -37,15 +38,18 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
 
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Lutrune")
-        .with_app_id("com.richerfu.lutrune")
-        .with_inner_size([1280.0, 820.0])
-        .with_min_inner_size([760.0, 480.0])
-        .with_drag_and_drop(true);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(BRANDING.icon_png) {
-        viewport = viewport.with_icon(icon);
-    }
+    let system_lang = zaoyu_ohos_common::config::system_language(&ability);
+    let events = winit::platform::ohos::events::subscribe();
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
+            .with_title("Lutrune")
+            .with_app_id("com.richerfu.lutrune")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([760.0, 480.0])
+            .with_drag_and_drop(true),
+        BRANDING.icon_png,
+        "Lutrune",
+    );
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability.clone()),
         viewport,
@@ -65,8 +69,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let library_error = session.open_library(directory.join("library"), true).err();
             let mut app = LightcraftApp::new(session, services(&ability, &grants, &directory, &cc.egui_ctx));
             app.hooks.branding = Some(BRANDING);
-            load_prefs(&mut app, &directory);
+            load_prefs(&mut app, &directory, system_lang.as_deref());
             app.try_install_framework(&cc.egui_ctx)?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             if let Some(error) = library_error {
                 let message = format!("Could not open the Lutrune library: {error}");
                 log::error!("{message}");
@@ -75,17 +80,17 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 lightcraft_ui_egui::panels::empty_library::open_on_empty_library(&mut app);
             }
             log::info!("Lutrune {} OpenHarmony editor ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, directory }))
+            Ok(Box::new(App { app, directory, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
 fn services(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, directory: &Path, ctx: &egui::Context) -> Services {
-    let ability = ability.clone();
+    let pick_ability = ability.clone();
+    let url_ability = ability.clone();
     let grants = Arc::clone(grants);
     let repaint = ctx.clone();
-    let links = ctx.clone();
     Services {
         local_places: Some(vec![("Lutrune".into(), directory.to_string_lossy().into_owned())]),
         picker: Some(Box::new(move |request| {
@@ -102,7 +107,7 @@ fn services(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, directory: &P
             if let Some(name) = request.file_name {
                 options = options.suggested_name(name);
             }
-            let ability = ability.clone();
+            let ability = pick_ability.clone();
             let grants = Arc::clone(&grants);
             let repaint = repaint.clone();
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -131,13 +136,7 @@ fn services(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, directory: &P
                 }
             }
         })),
-        open_url: Some(Box::new(move |url| {
-            if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("mailto:") {
-                return Err("Only HTTP, HTTPS and mailto links can be opened".into());
-            }
-            links.open_url(egui::OpenUrl::new_tab(url));
-            Ok(())
-        })),
+        open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
         ..Default::default()
     }
 }
@@ -145,6 +144,8 @@ fn services(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, directory: &P
 struct App {
     app: LightcraftApp,
     directory: PathBuf,
+    grants: Arc<files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl eframe::App for App {
@@ -153,6 +154,14 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for event in self.events.try_iter() {
+            if let PlatformEvent::Want { uri, .. } = event
+                && !uri.is_empty()
+                && let Some(path) = self.grants.resolve_want(&uri)
+            {
+                raw.dropped_files.push(Arc::new(zaoyu_ohos_common::grants::DroppedPathFile(path)));
+            }
+        }
         self.app.raw_input_hook(ctx, raw);
     }
 
@@ -176,7 +185,10 @@ impl eframe::App for App {
     }
 }
 
-fn load_prefs(app: &mut LightcraftApp, directory: &Path) {
+fn load_prefs(app: &mut LightcraftApp, directory: &Path, system_language: Option<&str>) {
+    if let Some(locale) = system_language.and_then(lightcraft_ui_egui::i18n::Locale::parse_tag) {
+        app.ui.language = locale;
+    }
     if let Ok(bytes) = files::read_bounded(&directory.join("ui.json"), 4 * 1024 * 1024) {
         match serde_json::from_slice::<lightcraft_ui_egui::UiState>(&bytes) {
             Ok(ui) => app.ui = ui.sanitized(),

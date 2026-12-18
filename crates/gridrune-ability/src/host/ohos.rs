@@ -13,6 +13,8 @@ use std::{
 };
 use winit::platform::ohos::events::PlatformEvent;
 
+const ICON_PNG: &[u8] = include_bytes!("../../../../branding/gridrune-128.png");
+
 struct OhosLogger(crate::host::logging::AppLogger);
 
 impl log::Log for OhosLogger {
@@ -93,16 +95,22 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let grants = Arc::new(files::Grants::new(directory.clone()));
     grants.restore();
+    let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     // Subscribe before surface creation so launch Wants reach the first frame.
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Gridrune")
             .with_app_id("com.richerfu.gridrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Gridrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -117,10 +125,11 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             gridcraft_ui_egui::framework::install_embedded(&cc.egui_ctx, "com.richerfu.gridrune")?;
             let services = services::build(&ability, &grants, &cc.egui_ctx);
             let mut sheet = SheetApp::new(gridcraft_engine::Session::new(), services);
-            load_prefs(&mut sheet, &directory);
+            load_prefs(&mut sheet, &directory, &system_cfg);
             sheet.backstage = Some(gridcraft_ui_egui::backstage::Backstage::new(gridcraft_ui_egui::backstage::Page::Home));
             gridcraft_ui_egui::fonts::start_scan();
             SheetApp::setup_context_for_language(&cc.egui_ctx, sheet.ui.dark, sheet.ui.language);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             log::info!("Gridrune OpenHarmony workbench ready");
             Ok(Box::new(App { sheet, directory, events, grants }))
         }),
@@ -175,9 +184,13 @@ impl eframe::App for App {
     }
 }
 
-fn load_prefs(sheet: &mut SheetApp, directory: &std::path::Path) {
-    sheet.ui.language = gridcraft_ui_egui::i18n::Language::system();
-    sheet.ui.dark = true;
+fn load_prefs(sheet: &mut SheetApp, directory: &std::path::Path, system_cfg: &zaoyu_ohos_common::config::SystemConfig) {
+    sheet.ui.language = system_cfg
+        .language
+        .as_deref()
+        .and_then(gridcraft_ui_egui::i18n::Language::parse)
+        .unwrap_or_else(gridcraft_ui_egui::i18n::Language::system);
+    sheet.ui.dark = !matches!(system_cfg.theme, Some(zaoyu_ohos_common::config::SystemTheme::Light));
     sheet.ui.system_theme = false;
     if let Ok(bytes) = files::read_bounded(&directory.join("ui.json"), 4 * 1024 * 1024)
         && let Ok(ui) = serde_json::from_slice::<gridcraft_ui_egui::UiState>(&bytes)

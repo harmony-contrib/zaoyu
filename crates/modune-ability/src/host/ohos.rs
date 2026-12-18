@@ -1,12 +1,19 @@
 //! OpenHarmony lifecycle, sandbox persistence and native egui hosting.
 
 use super::logging;
+use craft_anything_ui_egui::{FileDialogAnswer, FileDialogFn, FileDialogRequest, Services};
 use openharmony_ability::OpenHarmonyApp;
 use std::{
-    path::PathBuf,
-    sync::{Arc, OnceLock},
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
+use winit::platform::ohos::{
+    events::PlatformEvent,
+    plugins::files::{FileDialogFilter as OhosFilter, FileDialogOptions, FilesExt as _},
+    task,
+};
+use zaoyu_ohos_common::grants::{Grants, save_filters};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../branding/modune-128.png");
 
@@ -87,7 +94,12 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             Err(error) => log::warn!("Cannot open session log: {error}"),
         }
     }
-    let icon = eframe::icon_data::from_png_bytes(ICON_PNG).map_err(|error| format!("Cannot decode the Modune icon: {error}"))?;
+    let grants = Arc::new(Grants::new(directory.clone()));
+    if let Err(error) = grants.restore_async("modune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
+    let events = winit::platform::ohos::events::subscribe();
 
     // Settings::save writes to Settings::path(). Pin it in-process to the same application data
     // directory the session uses so saves never fall back to a sandboxed user config dir with EPERM.
@@ -99,15 +111,21 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let engine = craft_anything_engine::Engine::shared_with(session, layer_tools, plugins);
     let hub = Arc::new(craft_anything_ai::AiHub::new(engine.clone()));
 
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Modune")
             .with_app_id("com.richerfu.modune")
-            .with_icon(icon)
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Modune",
+    );
+    let dialog_ability = ability.clone();
+    let url_ability = ability.clone();
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -120,7 +138,15 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             craft_anything_ui_egui::CraftApp::setup_context(&cc.egui_ctx);
-            let mut app = craft_anything_ui_egui::CraftApp::new(engine, hub);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            let mut app = craft_anything_ui_egui::CraftApp::new(engine, hub).with_services(Services {
+                file_dialog: Some(file_dialog_service(dialog_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
+                open_url: Some(Box::new(move |url| {
+                    if let Err(error) = zaoyu_ohos_common::url::open_url(&url_ability, url) {
+                        log::warn!("{error}");
+                    }
+                })),
+            });
             app.branding = Some(craft_anything_ui_egui::Branding {
                 name: "Modune",
                 icon_png: ICON_PNG,
@@ -128,8 +154,90 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             });
             app.load_prefs(cc.storage);
             log::info!("Modune OpenHarmony workbench ready");
-            Ok(Box::new(app))
+            Ok(Box::new(App { app, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+fn map_filters(filters: &[craft_anything_ui_egui::FileDialogFilter]) -> Vec<OhosFilter> {
+    let mut mapped: Vec<OhosFilter> = filters
+        .iter()
+        .filter(|filter| !filter.extensions.is_empty())
+        .map(|filter| OhosFilter::new().name(filter.name.clone()).pattern(filter.extensions.join(";")))
+        .collect();
+    mapped.push(OhosFilter::new().name("All files").pattern("*"));
+    mapped
+}
+
+fn file_dialog_service(ability: OpenHarmonyApp, grants: Arc<Grants>, ctx: egui::Context) -> FileDialogFn {
+    Box::new(move |request| {
+        let (tx, rx) = mpsc::channel();
+        let app = ability.clone();
+        let grants = Arc::clone(&grants);
+        let ctx = ctx.clone();
+        task::spawn(async move {
+            let answer: FileDialogAnswer = async {
+                match request {
+                    FileDialogRequest::OpenFile { filters, multiple, .. } => {
+                        let mut options = FileDialogOptions::new("open-file").allow_many(multiple);
+                        if !filters.is_empty() {
+                            options = options.filters(map_filters(&filters));
+                        }
+                        let response = app.show_file_dialog(options).await.map_err(|error| error.to_string())?;
+                        grants.persist(&response.files, false)
+                    }
+                    FileDialogRequest::OpenFolder { .. } => {
+                        let options = FileDialogOptions::new("open-folder");
+                        let response = app.show_file_dialog(options).await.map_err(|error| error.to_string())?;
+                        grants.persist(&response.files, true)
+                    }
+                    FileDialogRequest::SaveFile { suggested_name, filters, .. } => {
+                        let file_name = Path::new(&suggested_name)
+                            .file_name()
+                            .map_or_else(|| "export.txt".into(), |name| name.to_string_lossy().into_owned());
+                        let ohos_filters = if filters.is_empty() { save_filters(&file_name) } else { map_filters(&filters) };
+                        let options = FileDialogOptions::new("save-file").filters(ohos_filters).suggested_name(file_name);
+                        let response = app.show_file_dialog(options).await.map_err(|error| error.to_string())?;
+                        grants.persist(&response.files, true)
+                    }
+                }
+            }
+            .await;
+            let _ = tx.send(answer);
+            ctx.request_repaint();
+        });
+        rx
+    })
+}
+
+struct App {
+    app: craft_anything_ui_egui::CraftApp,
+    grants: Arc<Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        for path in zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants) {
+            self.app.open_path(path);
+        }
+        self.app.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.app.ui(ui, frame);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.app.raw_input_hook(ctx, raw);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.app.save(storage);
+    }
+
+    fn on_exit(&mut self) {
+        self.app.on_exit();
+    }
 }

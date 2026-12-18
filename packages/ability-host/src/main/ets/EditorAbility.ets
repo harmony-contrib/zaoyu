@@ -1,4 +1,4 @@
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { LazyPlugin, NativeAbility, BridgePluginHookContext, BridgeLifecycleEvent } from '@ohos-rs/ability';
 import { WindowPlugin } from '@ohos-rs/ability-plugin-window';
 import { ClipboardPlugin } from '@ohos-rs/ability-plugin-clipboard';
@@ -22,7 +22,9 @@ class EditorWindowPlugin extends WindowPlugin {
 
 export function editorPlugins(scheme: string): LazyPlugin[] {
   return [
-    new LazyPlugin(() => new MenuPlugin()),
+    // Keep ohos.menu registered for winit's extended-plugins contract, while disabling
+    // ArkTS menu chrome and its priority-100 onKeyPreIme shortcut/ESC interceptor.
+    new LazyPlugin(() => new MenuPlugin({ showMenuBar: false, handleKeyboardShortcuts: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: scheme })),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new AccessibilityPlugin()),
@@ -36,5 +38,13 @@ export function editorPlugins(scheme: string): LazyPlugin[] {
 }
 
 export class EditorAbility extends NativeAbility {
-  public defaultPage: boolean = true;
+  public defaultPage: boolean = false;
+
+  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    try {
+      await windowStage.loadContent('pages/Index');
+    } catch (error) {
+      throw new Error(`Unable to load editor WindowStage content: ${String(error)}`);
+    }
+  }
 }

@@ -6,17 +6,20 @@ use craft::{
     ui::{InstallSpec, shell::embed},
     window::system::SystemWindows,
 };
-use winit::platform::ohos::{plugins::url::UrlExt as _, task};
-
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, PoisonError, mpsc::Receiver},
+    sync::{
+        Arc, PoisonError,
+        mpsc::{self, Receiver},
+    },
     time::{Duration, Instant},
 };
 use vectorcraft_engine::Session;
 use vectorcraft_ui_egui::{UiState, VectorcraftApp};
 use winit::platform::ohos::events::PlatformEvent;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/vecrune-128.png");
 
 pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = logging::install_logger();
@@ -37,36 +40,41 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let catalog = craft_font_catalog_vecrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
-    for priority in ["/system/fonts/HarmonyOS_Sans_SC.ttf", "/system/fonts/HarmonyOS_Sans_TC.ttf", "/system/fonts/HarmonyOS_Sans.ttf"] {
-        if let Ok(bytes) = std::fs::read(priority)
-            && bytes.len() <= 40 << 20
-        {
-            vectorcraft_text::FontDb::global().add_font(bytes);
-        }
+    for (_, bytes) in zaoyu_ohos_common::fonts::load_priority_cjk_bytes() {
+        vectorcraft_text::FontDb::global().add_font(bytes);
     }
     vectorcraft_text::FontDb::global().scan_in_background();
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    let restore = grants.clone();
-    let restored =
-        std::thread::Builder::new().name("vectorcraft-grants".into()).spawn(move || restore.restore()).map_err(|e| e.to_string())?;
+    let (ready_tx, ready) = mpsc::channel();
+    let restore = Arc::clone(&grants);
+    std::thread::Builder::new()
+        .name("vectorcraft-grants".into())
+        .spawn(move || {
+            restore.restore();
+            let _ = ready_tx.send(());
+        })
+        .map_err(|e| e.to_string())?;
 
     // Subscribe before eframe creates its first surface so the launch Want is retained.
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        persistence_path: Some(directory.join("ui.ron")),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Vecrune")
             .with_app_id("com.richerfu.vecrune")
             .with_inner_size([1280.0, 820.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Vecrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        persistence_path: Some(directory.join("ui.ron")),
+        viewport,
         renderer: eframe::Renderer::Wgpu,
         system_font_fallback: false,
         ..Default::default()
     };
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
-    // Activating saved policies must finish before recent files or a launch Want are opened.
-    restored.join().map_err(|_| "Could not restore saved file permissions")?;
     vectorcraft_engine::guard::catch_panic(|| {
         eframe::run_native(
             "Vecrune",
@@ -81,20 +89,19 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 let framework =
                     craft::host::Host::builder(AppInfo { id: "com.richerfu.vecrune", name: "Vecrune", version: env!("CARGO_PKG_VERSION") })
                         .files(Arc::new(Picker::new(ability.clone(), grants.clone(), ctx.clone())))
-                        .icon_png(include_bytes!("../../../../../branding/vecrune-128.png"))
+                        .icon_png(ICON_PNG)
                         .i18n(vectorcraft_ui_egui::i18n::shared())
                         .build();
                 let url_errors = errors.clone();
+                let url_ctx = ctx.clone();
                 let spec =
                     InstallSpec::new(ShellInfo::current(), Arc::new(SystemWindows)).app_id("com.richerfu.vecrune").open_links(move |url| {
-                        let result = ability.open_url(url);
                         let errors = url_errors.clone();
-                        task::spawn(async move {
-                            if let Err(error) = result.await {
-                                files::report(&errors, format!("Open URL failed: {error}"));
-                            }
-                        });
-                        Ok(())
+                        let ctx = url_ctx.clone();
+                        zaoyu_ohos_common::url::open_url_reporting(&ability, url, move |error| {
+                            files::report(&errors, format!("Open URL failed: {error}"));
+                            ctx.request_repaint();
+                        })
                     });
                 let mut host = Host {
                     #[cfg(feature = "ohos-control")]
@@ -113,6 +120,7 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 host.restore();
                 let fonts = vectorcraft_ui_egui::configure_ui_fonts(ctx, host.app.ui_language(), None);
                 embed::install(ctx, spec, &fonts)?;
+                zaoyu_ohos_common::fonts::install_cjk_fallback(ctx);
                 egui_extras::install_image_loaders(ctx);
                 framework.clone().install(ctx);
                 host.app.host = Arc::new(framework);
@@ -127,12 +135,60 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     super::control_endpoint::publish(&host.directory, 7878, &token)?;
                 }
                 log::info!("Vecrune OpenHarmony editor ready");
-                Ok(Box::new(host))
+                Ok(Box::new(StartupHost { ready, host, restored: false }))
             }),
         )
     })
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+/// Wait for background file-grant restoration without blocking the first painted frame.
+struct StartupHost {
+    ready: Receiver<()>,
+    host: Host,
+    restored: bool,
+}
+
+impl eframe::App for StartupHost {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !self.restored {
+            match self.ready.try_recv() {
+                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => self.restored = true,
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                    return;
+                }
+            }
+        }
+        self.host.logic(ctx, frame);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if self.restored {
+            self.host.raw_input_hook(ctx, input);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.restored {
+            self.host.ui(ui, frame);
+        } else {
+            zaoyu_ohos_common::splash::paint_startup_splash(
+                ui,
+                ICON_PNG,
+                "Vecrune",
+                "VectorCraft · 造隅矢绘",
+                egui::Color32::from_rgb(0x4F, 0x66, 0x8F),
+                "Restoring file access…",
+                false,
+            );
+        }
+    }
+
+    fn on_exit(&mut self) {
+        self.host.on_exit();
+    }
 }
 
 struct Host {
@@ -234,7 +290,6 @@ impl eframe::App for Host {
         if self.app.take_prefs_changed() || self.last_save.elapsed() >= Duration::from_secs(2) {
             self.save();
         }
-        ui.ctx().request_repaint_after(Duration::from_secs(1));
     }
 
     fn on_exit(&mut self) {
