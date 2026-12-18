@@ -22,15 +22,19 @@
 | `gridrune` | Gridrune · 造隅表格 | `com.richerfu.gridrune` | GridCraft 鸿蒙电子表格 |
 | `modune` | Modune · 造隅构建 | `com.richerfu.modune` | Craft Anything 鸿蒙逆向与构建工作台 |
 | `visrune` | Visrune · 造隅灵绘 | `com.richerfu.visrune` | ArtCraft Studio 鸿蒙生成式创作工作台 |
+| `beatrune` | Beatrune · 造隅节拍 | `com.richerfu.beatrune` | LoopCraft 鸿蒙鼓点编排与节拍制作器 |
+| `kineune` | Kineune · 造隅帧绘 | `com.richerfu.kineune` | AniCraft 鸿蒙逐帧矢量动画制作器 |
+| `cutrune` | Cutrune · 造隅刻绘 | `com.richerfu.cutrune` | StencilCraft 鸿蒙刻绘模版与激光切割准备工具 |
+| `glyphune` | Glyphune · 造隅字库 | `com.richerfu.glyphune` | FontCraft 鸿蒙字体管理、预览与字形检视器 |
 | `nodune` | Nodune · 造隅工坊 | `com.richerfu.nodune` | 套件目录，可打开以上已安装应用 |
 
 DevEco 要求存在 `default` product；它是 `nodune` 的 IDE 默认入口，使用同一个
 entry 和包名，不新增应用。
 
-本次覆盖 `harmony-contrib` 下具有 `feat-openharmony` 分支的全部 17 个上游仓库及工坊入口（共 18 款应用）。
+本次覆盖 `harmony-contrib` 下具有 `feat-openharmony` 分支的全部 21 个上游仓库及工坊入口（共 22 款应用）。
 同一 product 仅选择自己的 entry，各应用具有独立 bundle。
 
-全系列 18 款的[名称与图标设计资源](branding/app-suite/README.md)已归档到
+全系列 22 款的[名称与图标设计资源](branding/app-suite/README.md)已归档到
 `branding/app-suite/`，包含单词式英文名、`com.richerfu.*` 包名对照、图标原图与
 1024／512／256／128px PNG、设计说明和离线图册。资源覆盖已接入及待接入应用。
 

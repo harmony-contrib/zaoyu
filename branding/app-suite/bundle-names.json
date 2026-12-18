@@ -1,7 +1,7 @@
 {
   "brand": "ZAOYU",
-  "revision": 3,
-  "repositoryEdition": 7,
+  "revision": 4,
+  "repositoryEdition": 8,
   "namingStyle": "single_word_coined",
   "prefix": "com.richerfu",
   "projectCatalog": "../../config/apps.json",
@@ -173,6 +173,42 @@
       "bundleName": "com.richerfu.nodune",
       "integrationStatus": "integrated",
       "icon": "icons/1024/18-hub.png"
+    },
+    {
+      "originalApp": "LoopCraft",
+      "nameZh": "造隅节拍",
+      "nameEn": "Beatrune",
+      "nameRoot": "Beat",
+      "bundleName": "com.richerfu.beatrune",
+      "integrationStatus": "integrated",
+      "icon": "icons/1024/19-beat.png"
+    },
+    {
+      "originalApp": "AniCraft",
+      "nameZh": "造隅帧绘",
+      "nameEn": "Kineune",
+      "nameRoot": "Kinetic",
+      "bundleName": "com.richerfu.kineune",
+      "integrationStatus": "integrated",
+      "icon": "icons/1024/20-anim.png"
+    },
+    {
+      "originalApp": "StencilCraft",
+      "nameZh": "造隅刻绘",
+      "nameEn": "Cutrune",
+      "nameRoot": "Cut",
+      "bundleName": "com.richerfu.cutrune",
+      "integrationStatus": "integrated",
+      "icon": "icons/1024/21-stencil.png"
+    },
+    {
+      "originalApp": "FontCraft",
+      "nameZh": "造隅字库",
+      "nameEn": "Glyphune",
+      "nameRoot": "Glyph",
+      "bundleName": "com.richerfu.glyphune",
+      "integrationStatus": "integrated",
+      "icon": "icons/1024/22-font.png"
     }
   ]
 }

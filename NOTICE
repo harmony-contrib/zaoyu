@@ -30,6 +30,10 @@ Dimrune:  https://github.com/harmony-contrib/cadcraft
 Gridrune: https://github.com/harmony-contrib/gridcraft
 Modune:   https://github.com/harmony-contrib/craft-anything
 Visrune:  https://github.com/harmony-contrib/artcraft
+Beatrune: https://github.com/harmony-contrib/loopcraft
+Kineune:  https://github.com/harmony-contrib/anicraft
+Cutrune:  https://github.com/harmony-contrib/stencilcraft
+Glyphune: https://github.com/harmony-contrib/fontcraft
 
 Each originates from its repository's feat-openharmony branch. The migrated
 hosts and Ability registration are derived from the corresponding apps/<craft>

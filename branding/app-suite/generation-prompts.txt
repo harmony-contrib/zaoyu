@@ -1,6 +1,6 @@
-造隅全系列图标 / 第 7 版 / 2026-11-05 / 内置 imagegen
+造隅全系列图标 / 第 8 版 / 2026-12-18 / 内置 imagegen
 
-Edition 7 adopts the approved character-preserving framing for all 18 apps. The Bifang (Motrune) and four-legged Diting (Sonune) are newly generated with built-in imagegen; Diting is refined using its initial draft and an owned Zaoyu Yinglong icon as style references. The other 16 artwork masters are retained. Exported PNGs bake the approved scale, position and crop into pixels; Office motifs remain complete with generous space.
+Edition 8 expands the approved suite from 18 to 22 apps by adding Beatrune (Kui / 夔), Kineune (Qingluan / 青鸾), Cutrune (Zouwu / 驺吾), and Glyphune (movable type & typographic specimen card / 活字与字格) generated with built-in imagegen in the matching warm parchment-ivory engraving language. All 18 Edition 7 masters remain byte-for-byte unchanged. Exported PNGs bake the approved scale, position and crop into pixels; Office motifs remain complete with generous space.
 
 
 pixrune / 01-photo.png / asset edition 4
@@ -265,3 +265,47 @@ Use case: logo-brand. Asset: one square ZAOYU application icon. Create a complet
 Background: #244D4A
 Subject: BAIZE 白泽, an ORIGINAL interpretation of the learned Chinese mythical auspicious beast; do not reproduce a modern character. A complete ivory shaggy quadruped seated in a calm three-quarter front pose, broad feline muzzle, gentle almond eyes, two short outward curled horns above small rounded ears, and layered flowing shoulder fur. Four broad paws, two forepaws neatly paired, a long tufted tail curves around the body. A small plain closed rectangular book rests centered between the forepaws, with three engraved page-edge rules but NO letters or symbols. NO wings, halo, forehead eye, jewelry, clothing or pedestal. Dignified mature guardian with a distinctive compact silhouette.
 FINAL COMPOSITION PRIORITY: A SMALL centered emblem surrounded by a very large empty background. Keep the entire creature between x=25% and x=75%, y=25% and y=75% of the canvas. At least one-quarter canvas empty border on each side. This overrides other size instructions. Every extremity must be safely inside the centered circular crop. Do not enlarge to fill the frame.
+
+
+beatrune / 19-beat.png / asset edition 8
+
+Framing: {"scale": 0.96, "x": 0, "y": 0}
+
+Features: 独足 · 无角 · 扬尾
+
+Image inputs: []
+
+Use case: logo-brand. Asset: one square Beatrune ZAOYU application icon. Original Chinese mythological KUI 夔 (one-legged hornless thunder beast) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 contour lines and sparing hatch shading. Flat opaque muted purple background #5B457A, square 1254x1254 canvas, optically centered within safe margins. No horns, no second leg, no lightning, drum, text, border or frame.
+
+
+kineune / 20-anim.png / asset edition 8
+
+Framing: {"scale": 0.9, "x": 0, "y": 0.5}
+
+Features: 羽冠 · 振翼 · 双飘尾
+
+Image inputs: []
+
+Use case: logo-brand. Asset: one square Kineune ZAOYU application icon. Original Chinese mythological QINGLUAN 青鸾 (graceful mythical luan bird in flight) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 outlines and fine feather panels. Flat opaque terracotta background #B84A39, square 1254x1254 canvas, complete silhouette with graceful dual ribbon tail feathers. No flames, text, border or frame.
+
+
+cutrune / 21-stencil.png / asset edition 8
+
+Framing: {"scale": 0.94, "x": 1, "y": 0}
+
+Features: 白虎纹 · 长尾 · 坐姿
+
+Image inputs: []
+
+Use case: logo-brand. Asset: one square Cutrune ZAOYU application icon. Original Chinese mythological ZOUWU 驺吾 (white striped tiger-like auspicious beast with an extra-long curving tail) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 crisp stripe engraving. Flat opaque olive-green background #566F44, square 1254x1254 canvas. No blades, scissors, text, border or frame.
+
+
+glyphune / 22-font.png / asset edition 8
+
+Framing: {"scale": 1.0, "x": 0.5, "y": 0}
+
+Features: Aa · 字格基线 · 活字卡片
+
+Image inputs: []
+
+Use case: logo-brand. Asset: one square Glyphune ZAOYU Office application icon. Original editorial linocut meets natural-history engraving style; warm parchment-ivory #F6EDD7 stacked type specimen card with dark blue-black #142B32 serif 'Aa' between crisp cap-height and baseline guide rules and subtle corner hatching. Flat opaque deep slate-blue background #344B6E, square 1254x1254 canvas, complete centered motif with generous margins. No animals, extra text, border or frame.

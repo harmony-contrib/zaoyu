@@ -1,4 +1,4 @@
-ZAOYU / APPLICATION IDENTITIES — 2026-11-05
+ZAOYU / APPLICATION IDENTITIES — 2026-12-18
 Devices: tablet, 2in1
 
 01. 造隅修图 | Pixrune
@@ -72,3 +72,19 @@ Devices: tablet, 2in1
 18. 造隅工坊 | Nodune
     com.richerfu.nodune
     应用管理与套件入口
+
+19. 造隅节拍 | Beatrune
+    com.richerfu.beatrune
+    鼓点编排与节拍制作
+
+20. 造隅帧绘 | Kineune
+    com.richerfu.kineune
+    逐帧矢量动画制作
+
+21. 造隅刻绘 | Cutrune
+    com.richerfu.cutrune
+    刻绘模版与激光切割准备
+
+22. 造隅字库 | Glyphune
+    com.richerfu.glyphune
+    字体管理、预览与字形检视

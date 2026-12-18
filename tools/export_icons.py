@@ -631,9 +631,13 @@ def main():
         if app.get("initialGenerationPrompt"):
             prompts += ["Initial generation before refinement:", app["initialGenerationPrompt"]]
     (SUITE / "generation-prompts.txt").write_text("\n\n".join(prompts) + "\n")
+    beast_count = sum(1 for a in apps if a.get("theme") == "中国神话异兽")
+    office_count = len(apps) - beast_count
     template = (ROOT / "tools/icon-gallery.html").read_text()
     template = template.replace("__DESIGN_EDITION__", f"{spec['version']:02}").replace("__DESIGN_VERSION__", str(spec["version"]))
     template = template.replace("__DESIGN_DATE__", spec["date"].replace("-", "."))
+    template = template.replace("__APP_COUNT__", str(len(apps))).replace("__PNG_COUNT__", str(len(apps) * len(SIZES)))
+    template = template.replace("__BEAST_COUNT__", str(beast_count)).replace("__OFFICE_COUNT__", str(office_count))
     render = lambda data: template.replace("__APP_DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
     (SUITE / "index.html").write_text(render(apps))
     standalone = [{**a, "images": {s: data_url(SUITE / path) for s, path in a["images"].items()}} for a in apps]

@@ -71,6 +71,22 @@
     {
       "name": "visrune_name",
       "value": "Visrune"
+    },
+    {
+      "name": "beatrune_name",
+      "value": "Beatrune"
+    },
+    {
+      "name": "kineune_name",
+      "value": "Kineune"
+    },
+    {
+      "name": "cutrune_name",
+      "value": "Cutrune"
+    },
+    {
+      "name": "glyphune_name",
+      "value": "Glyphune"
     }
   ]
 }

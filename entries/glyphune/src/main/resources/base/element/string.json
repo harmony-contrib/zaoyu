@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "Glyphune"
+    },
+    {
+      "name": "clipboard_reason",
+      "value": "用于将您选择的字形示例或字体信息粘贴到字库工具。"
+    }
+  ]
+}

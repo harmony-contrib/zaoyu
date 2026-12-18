@@ -1,9 +1,9 @@
 {
-  "version": 7,
-  "date": "2026-11-05",
+  "version": 8,
+  "date": "2026-12-18",
   "style": "Zaoyu character-preserving engraving / 神兽特征保留与局部出画",
   "generator": "built-in imagegen",
-  "generationMethod": "Edition 7 adopts the approved character-preserving framing for all 18 apps. The Bifang (Motrune) and four-legged Diting (Sonune) are newly generated with built-in imagegen; Diting is refined using its initial draft and an owned Zaoyu Yinglong icon as style references. The other 16 artwork masters are retained. Exported PNGs bake the approved scale, position and crop into pixels; Office motifs remain complete with generous space.",
+  "generationMethod": "Edition 8 expands the approved suite from 18 to 22 apps by adding Beatrune (Kui / 夔), Kineune (Qingluan / 青鸾), Cutrune (Zouwu / 驺吾), and Glyphune (movable type & typographic specimen card / 活字与字格) generated with built-in imagegen in the matching warm parchment-ivory engraving language. All 18 Edition 7 masters remain byte-for-byte unchanged. Exported PNGs bake the approved scale, position and crop into pixels; Office motifs remain complete with generous space.",
   "commonPrompt": "Use case: logo-brand. Asset: one square ZAOYU application icon. Create a completely new Chinese mythological bestiary emblem from this written brief only. Never copy a modern game, film, animation, brand mascot or existing app icon. Original design language: refined Chinese woodblock print meets natural-history engraving; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 outlines, bold readable silhouette, broad calm ivory masses and carefully spaced engraved hatching only in selected areas. Mature, elegant, quiet, confident; not cute chibi or grotesque. Exactly one complete creature, optically centered. Full-bleed opaque PERFECTLY FLAT uniform background in the stated color, square 1254x1254 canvas. Subject including all horns, wings, tails and feet fits inside an invisible centered circle of radius 0.34 canvas width; aim for 64-68% canvas height, leaving spacious safe margins. Do NOT draw a circle or frame. Full square corners. No scene, ground, floating decorations, pictograms, letters, writing, logos, watermark, gradients, shadows, photorealism, 3D rendering or texture on the background. Anatomy details in the subject brief take precedence. Keep major shapes distinct enough to recognize at 48px. Only output the icon.",
   "apps": [
     {
@@ -387,8 +387,92 @@
       },
       "features": "双角 · 长毛 · 书册",
       "composition": "让双角、层叠长毛与书册同时可见，尾毛贴近右侧边缘。"
+    },
+    {
+      "product": "beatrune",
+      "filename": "19-beat.png",
+      "bg": "#5B457A",
+      "symbol": "夔",
+      "motif": "KUI 夔, the ancient Chinese one-legged mythical thunder beast. A dignified hornless ox-like creature in side-three-quarter view facing left, flowing mane and beard, muscular torso balanced on ONE clearly visible sturdy single leg and hoof, and an expressive curling tufted tail raised behind. Warm parchment-ivory #F6EDD7 body with dark blue-black #142B32 engraving lines on flat muted plum-purple #5B457A background.",
+      "imageInputs": [],
+      "master_sha256": "2abef6350da70b3ddb2a5678f53423c4c82c17c066acc009e74e5aa9f48e51bc",
+      "pronunciation": "kuí",
+      "rationale": "以一足如雷的古兽夔呼应鼓点节拍与律动。",
+      "generationPrompt": "Use case: logo-brand. Asset: one square Beatrune ZAOYU application icon. Original Chinese mythological KUI 夔 (one-legged hornless thunder beast) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 contour lines and sparing hatch shading. Flat opaque muted purple background #5B457A, square 1254x1254 canvas, optically centered within safe margins. No horns, no second leg, no lightning, drum, text, border or frame.",
+      "assetEdition": 8,
+      "theme": "中国神话异兽",
+      "framing": {
+        "scale": 0.96,
+        "x": 0,
+        "y": 0
+      },
+      "features": "独足 · 无角 · 扬尾",
+      "composition": "完整呈现夔首、独足与上扬卷尾，留出圆角安全边距。"
+    },
+    {
+      "product": "kineune",
+      "filename": "20-anim.png",
+      "bg": "#B84A39",
+      "symbol": "青鸾",
+      "motif": "QINGLUAN 青鸾, the graceful Chinese mythical luan bird. A slender crested divine bird in upward flight facing right, twin arched wings swept back in fluid layered feathers, small tucked feet, and two long sweeping ribbon tail plumes curling underneath ending in eye-shaped vanes. Warm parchment-ivory #F6EDD7 body with dark blue-black #142B32 engraved outlines on flat terracotta #B84A39 background.",
+      "imageInputs": [],
+      "master_sha256": "ba977861cab69bc7b0594c17f32d346c7808612d4dbec36f6e37e65dd1266c73",
+      "pronunciation": "qīng luán",
+      "rationale": "以翩然振羽的青鸾姿态呼应逐帧矢量动画与流畅轨迹。",
+      "generationPrompt": "Use case: logo-brand. Asset: one square Kineune ZAOYU application icon. Original Chinese mythological QINGLUAN 青鸾 (graceful mythical luan bird in flight) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 outlines and fine feather panels. Flat opaque terracotta background #B84A39, square 1254x1254 canvas, complete silhouette with graceful dual ribbon tail feathers. No flames, text, border or frame.",
+      "assetEdition": 8,
+      "theme": "中国神话异兽",
+      "framing": {
+        "scale": 0.90,
+        "x": 0,
+        "y": 0.5
+      },
+      "features": "羽冠 · 振翼 · 双飘尾",
+      "composition": "保留飞羽与双飘尾流畅轨迹，适当缩放使翅尖与尾梢安放于圆角安全区内。"
+    },
+    {
+      "product": "cutrune",
+      "filename": "21-stencil.png",
+      "bg": "#566F44",
+      "symbol": "驺吾",
+      "motif": "ZOUWU 驺吾, the auspicious striped white tiger-like beast with a remarkably long tail. Seated in side-three-quarter view facing left with crisp dark engraved tiger stripes across its warm ivory coat, four poised clawed paws, and a long striped tail sweeping high and curling gracefully above its back. Warm parchment-ivory #F6EDD7 body with dark blue-black #142B32 ink lines on flat moss-olive #566F44 background.",
+      "imageInputs": [],
+      "master_sha256": "912a0a00ddb7d6b598cec4a7db6b107c513f1fba2fb5da5e231ed4dc6deaf52a",
+      "pronunciation": "zōu wú",
+      "rationale": "以条纹利落、长尾舒展的驺吾呼应刻绘刀路与镂空纹样。",
+      "generationPrompt": "Use case: logo-brand. Asset: one square Cutrune ZAOYU application icon. Original Chinese mythological ZOUWU 驺吾 (white striped tiger-like auspicious beast with an extra-long curving tail) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 crisp stripe engraving. Flat opaque olive-green background #566F44, square 1254x1254 canvas. No blades, scissors, text, border or frame.",
+      "assetEdition": 8,
+      "theme": "中国神话异兽",
+      "framing": {
+        "scale": 0.94,
+        "x": 1,
+        "y": 0
+      },
+      "features": "白虎纹 · 长尾 · 坐姿",
+      "composition": "完整呈现驺吾利落条纹与舒展长尾，居中留出均衡边距。"
+    },
+    {
+      "product": "glyphune",
+      "filename": "22-font.png",
+      "bg": "#344B6E",
+      "symbol": "活字与字格",
+      "motif": "OFFICE / FONT MANAGEMENT. Two subtly stacked upright ivory type specimen cards with fine corner engraving; the front card displays crisp classic serif 'Aa' set cleanly between horizontal cap-height and baseline typographic guide rules. Warm parchment-ivory #F6EDD7 specimen with dark blue-black #142B32 ink on flat slate-navy #344B6E background.",
+      "imageInputs": [],
+      "master_sha256": "671a09369c8873fbb023d56f439d3c8e3176ecb3b2a80e65cf193ac575640283",
+      "pronunciation": "",
+      "rationale": "以活字印块与字格基准线清晰表达字体管理与字形检视。",
+      "generationPrompt": "Use case: logo-brand. Asset: one square Glyphune ZAOYU Office application icon. Original editorial linocut meets natural-history engraving style; warm parchment-ivory #F6EDD7 stacked type specimen card with dark blue-black #142B32 serif 'Aa' between crisp cap-height and baseline guide rules and subtle corner hatching. Flat opaque deep slate-blue background #344B6E, square 1254x1254 canvas, complete centered motif with generous margins. No animals, extra text, border or frame.",
+      "assetEdition": 8,
+      "theme": "Office 功能图形",
+      "framing": {
+        "scale": 1.0,
+        "x": 0.5,
+        "y": 0
+      },
+      "features": "Aa · 字格基线 · 活字卡片",
+      "composition": "Office 保持完整活字字样卡片与舒适留白。"
     }
   ],
-  "approvedPreview": "07-character-preview",
+  "approvedPreview": "08-craft-suite-preview",
   "framingCoordinateSystem": "CSS-equivalent translate(x%, y%) scale(scale), centered transform origin. x and y are percentages of the unscaled output square. Exposed background uses bg. Rounded/circle masks are preview-only."
 }
