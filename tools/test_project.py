@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -246,6 +247,71 @@ class PackageVerificationTests(unittest.TestCase):
         self.assertIn('blurb: "Custom blurb"', generated)
         # Missing media icon falls back to app_icon without breaking ArkTS resource compilation.
         self.assertIn("icon: $r('app.media.app_icon')", generated)
+
+    @staticmethod
+    def _build_elf_with_needed(needed: tuple[str, ...]) -> bytes:
+        strtab = bytearray(b"\x00")
+        dyn = bytearray()
+        for name in needed:
+            offset = len(strtab)
+            strtab.extend(name.encode("utf-8") + b"\x00")
+            dyn.extend(struct.pack("<qQ", 1, offset))  # DT_NEEDED
+        dyn.extend(struct.pack("<qQ", 0, 0))  # DT_NULL
+
+        # Layout: 64-byte Elf64_Ehdr | strtab | dyn | 3 x 64-byte Elf64_Shdr
+        ehdr_size = 64
+        strtab_off = ehdr_size
+        dyn_off = strtab_off + len(strtab)
+        shoff = dyn_off + len(dyn)
+
+        ehdr = bytearray(ehdr_size)
+        ehdr[0:6] = b"\x7fELF\x02\x01"
+        struct.pack_into("<H", ehdr, 18, 183)  # EM_AARCH64
+        struct.pack_into("<Q", ehdr, 40, shoff)  # e_shoff
+        struct.pack_into("<HH", ehdr, 58, 64, 3)  # e_shentsize, e_shnum
+
+        shdr_null = struct.pack("<IIQQQQIIQQ", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        shdr_strtab = struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, strtab_off, len(strtab), 0, 0, 1, 0)
+        shdr_dyn = struct.pack("<IIQQQQIIQQ", 0, 6, 0, 0, dyn_off, len(dyn), 1, 0, 8, 16)
+        return bytes(ehdr) + bytes(strtab) + bytes(dyn) + shdr_null + shdr_strtab + shdr_dyn
+
+    def test_elf_needed_and_rejects_unbundled_libcxx_shared(self):
+        clean_elf = self._build_elf_with_needed(("libace_napi.z.so", "libc.so"))
+        self.assertEqual(project.Project.elf_needed_libraries(clean_elf), ("libace_napi.z.so", "libc.so"))
+
+        lib_path = self.root / "target/native/debug/arm64-v8a/libeditor_ability.so"
+        lib_path.write_bytes(clean_elf)
+        lib_path.with_suffix(".json").write_text(json.dumps({
+            **self.runner.native_provenance("editor"), "sha256": hashlib.sha256(clean_elf).hexdigest()}))
+        self.runner.verify("editor", self.package(libraries={"libs/arm64-v8a/libeditor_ability.so": clean_elf}))
+
+        cxx_elf = self._build_elf_with_needed(("libace_napi.z.so", "libc++_shared.so", "libc.so"))
+        self.assertEqual(
+            project.Project.elf_needed_libraries(cxx_elf),
+            ("libace_napi.z.so", "libc++_shared.so", "libc.so"),
+        )
+        lib_path.write_bytes(cxx_elf)
+        lib_path.with_suffix(".json").write_text(json.dumps({
+            **self.runner.native_provenance("editor"), "sha256": hashlib.sha256(cxx_elf).hexdigest()}))
+        with self.assertRaisesRegex(RuntimeError, r"requires libc\+\+_shared\.so"):
+            self.runner.verify("editor", self.package(libraries={"libs/arm64-v8a/libeditor_ability.so": cxx_elf}))
+        # Packaging libc++_shared.so alongside the native library satisfies the check.
+        self.runner.verify("editor", self.package(libraries={
+            "libs/arm64-v8a/libeditor_ability.so": cxx_elf,
+            "libs/arm64-v8a/libc++_shared.so": clean_elf,
+        }))
+
+    def test_native_environment_and_provenance_track_cxxstdlib(self):
+        sdk = self.root / "sdk"
+        (sdk / "native/llvm/bin").mkdir(parents=True)
+        (sdk / "native/llvm/bin/clang").write_text("")
+        with patch.object(self.runner, "sdk", return_value=sdk):
+            self.runner.native_environment()
+        self.assertEqual(self.runner.env["CXXSTDLIB_aarch64_unknown_linux_ohos"], "")
+        with patch.dict("os.environ", {"CXXSTDLIB_aarch64_unknown_linux_ohos": "c++_static"}):
+            changed = project.Project("debug", 2)
+            with self.assertRaisesRegex(RuntimeError, "provenance is stale"):
+                changed.verify("editor", self.package())
 
 
 if __name__ == "__main__":

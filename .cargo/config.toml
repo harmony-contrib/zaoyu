@@ -1,0 +1,5 @@
+[env]
+# OpenHarmony does not expose libc++_shared.so in the system NDK namespace.
+# Pure-C++11 -fno-exceptions/-fno-rtti C/C++ deps (such as harfbuzz-subset-sys)
+# do not need libc++; keep cc-rs from emitting an unbundled libc++_shared.so dep.
+CXXSTDLIB_aarch64_unknown_linux_ohos = ""
