@@ -4,10 +4,7 @@ use filmcraft_ui_egui::ClipboardMedia;
 use image::ImageDecoder as _;
 use openharmony_ability::OpenHarmonyApp;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
-use winit::platform::ohos::plugins::{
-    clipboard::{ClipboardBridgePlugin, ClipboardClient},
-    permission::PermissionExt as _,
-};
+use winit::platform::ohos::plugins::{clipboard::ClipboardClient, permission::PermissionExt as _};
 
 use super::files::Grants;
 
@@ -16,7 +13,7 @@ const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 type Cache = Arc<Mutex<Option<(u32, Option<ClipboardMedia>)>>>;
 
 fn revision(app: &OpenHarmonyApp) -> Option<u32> {
-    app.registered_plugin::<ClipboardBridgePlugin>().ok().flatten()?.revision().ok()
+    ClipboardClient::new(app).ok()?.revision().ok()
 }
 
 fn decode_png(bytes: &[u8]) -> Result<ClipboardMedia, String> {

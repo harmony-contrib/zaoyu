@@ -50,13 +50,13 @@ pub fn detect() -> Detection {
     }
 
     if displays.is_empty() {
-        let id = u32::try_from(openharmony_ability::display::default_display_id()).unwrap_or(0);
-        let width = openharmony_ability::display::default_display_width();
-        let height = openharmony_ability::display::default_display_height();
+        let id = openharmony_ability::display::default_display_id().ok().and_then(|id| u32::try_from(id).ok()).unwrap_or(0);
+        let width = openharmony_ability::display::default_display_width().unwrap_or(0);
+        let height = openharmony_ability::display::default_display_height().unwrap_or(0);
         if width <= 0 || height <= 0 {
             return Err("OpenHarmony display manager reported no active display".into());
         }
-        let scale = f64::from(openharmony_ability::display::default_display_virtual_pixel_ratio());
+        let scale = f64::from(openharmony_ability::display::default_display_virtual_pixel_ratio().unwrap_or(1.0));
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let (builtin, profile_label) = ohos_color_space_builtin(&[]);
         displays.push(Display {

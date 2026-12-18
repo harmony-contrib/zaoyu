@@ -3,7 +3,7 @@
 //! Atomic replacement needs the containing directory: a single-file grant cannot create a sibling
 //! temporary file.
 
-use craft_dialogs::{Answer, FileDialog, Kind, Message, MessageButtons, MessageLevel, MessageResult, Request};
+use craft_dialogs::{Answer, FileDialog, Kind, Message, MessageButtons, MessageResult, Request};
 use designcraft_ui_egui::OhosDialogFn;
 use openharmony_ability::OpenHarmonyApp;
 use std::{
@@ -56,7 +56,7 @@ impl Grants {
             }
             let policy = permissions::PolicyInfo { uri: uri.clone(), operation_mode: mode };
             match permissions::activate_permission(&[policy]) {
-                Ok(failed) if failed.is_empty() => self.track(&uri, mode),
+                Ok(()) => self.track(&uri, mode),
                 _ => log::warn!("A saved file grant is no longer available; select the file again"),
             }
         }
@@ -202,15 +202,11 @@ async fn message(app: &OpenHarmonyApp, message: Message) -> Result<Answer, Strin
         window_id: 0,
         message: message.title,
         detail: Some(message.description),
-        level: match message.level {
-            MessageLevel::Info => 0,
-            MessageLevel::Warning => 1,
-            MessageLevel::Error => 2,
-        },
         buttons,
         cancel_index: Some(u32::try_from(results.len().saturating_sub(1)).map_err(|e| e.to_string())?),
-        anchor: None,
-        appearance: None,
+        cancel_on_touch_outside: false,
+        x: None,
+        y: None,
     };
     let index = WindowClient::new(app).map_err(|e| e.to_string())?.show_prompt(request).await.map_err(|e| e.to_string())?;
     let result = results.get(usize::try_from(index).map_err(|e| e.to_string())?).ok_or("Invalid confirmation answer")?;

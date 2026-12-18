@@ -9,10 +9,7 @@ use std::{
     time::SystemTime,
 };
 use winit::platform::ohos::{
-    events::PlatformEvent,
-    plugins::clipboard::{ClipboardBridgePlugin, ClipboardClient},
-    plugins::permission::PermissionExt as _,
-    task::CommandQueue,
+    events::PlatformEvent, plugins::clipboard::ClipboardClient, plugins::permission::PermissionExt as _, task::CommandQueue,
 };
 
 struct OhosLogger(crate::host::logging::AppLogger);
@@ -77,7 +74,7 @@ fn install_panic_hook() {
 }
 
 fn clipboard_revision(app: &OpenHarmonyApp) -> Option<u32> {
-    app.registered_plugin::<ClipboardBridgePlugin>().ok().flatten()?.revision().ok()
+    ClipboardClient::new(app).ok()?.revision().ok()
 }
 
 fn decode_image_rgba(bytes: &[u8]) -> Option<Clip> {

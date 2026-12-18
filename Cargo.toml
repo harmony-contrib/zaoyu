@@ -93,13 +93,13 @@ craft-ui-motrune = { package = "craft-ui", git = "https://github.com/storytold/c
 craft-font-catalog-motrune = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21", package = "craft-font-catalog", default-features = false }
 craft-font-catalog-layrune = { git = "https://github.com/storytold/craft-libs", rev = "0be123b5f29cd203a2beba10277c8c539ce528b4", package = "craft-font-catalog", default-features = false }
 craft-font-catalog-framune = { git = "https://github.com/storytold/craft-libs", rev = "d45308b704a4c60e3538c38294b911ba6fa514f0", package = "craft-font-catalog", default-features = false }
-openharmony-ability = "=1.0.0-beta.5"
-openharmony-ability-derive = "=1.0.0-beta.5"
-openharmony-ability-plugin-clipboard = { version = "=1.0.0-beta.5", features = ["api-18"] }
+openharmony-ability = "=1.0.0-beta.9"
+openharmony-ability-derive = "=1.0.0-beta.7"
+openharmony-ability-plugin-clipboard = { version = "=1.0.0-beta.9", features = ["api-18"] }
 napi-ohos = "=1.2.0"
 napi-derive-ohos = "=1.2.0"
 napi-build-ohos = "=1.2.0"
-ohos-hilog-binding = { version = "0.2.3", features = ["log"] }
+ohos-hilog-binding = { version = "0.2.6", features = ["log"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "extended-plugins"] }
 
 [workspace.lints.rust]
@@ -139,15 +139,15 @@ linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c
 vello_common = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
 vello_cpu = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
 skrifa = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
-ecolor = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-emath = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-epaint = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-epaint_default_fonts = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-egui = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-egui-winit = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-egui-wgpu = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-egui_glow = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-egui_extras = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
-eframe = { git = "https://github.com/richerfu/egui.git", rev = "19a7f5cdc23ee37454baa4a8656a153d30fe7866" }
+ecolor = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+emath = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+epaint = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+epaint_default_fonts = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+egui = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+egui-winit = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+egui-wgpu = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+egui_glow = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+egui_extras = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
+eframe = { git = "https://github.com/richerfu/egui.git", rev = "688246f6b6c9da2f88286635ace2f874211b1b74" }
 egui-phosphor = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "82c2bef011ad9f608b4104731bdb89c3498c49af" }
-winit = { git = "https://github.com/richerfu/winit.git", rev = "3b4a92749d0a167665c1805f0db9138b177e4ba8" }
+winit = { git = "https://github.com/richerfu/winit.git", rev = "2faf8cbbad9b4f3e322923e7c153b8578279e4d0" }

@@ -8,7 +8,7 @@ use std::sync::{
 };
 use winit::platform::ohos::{
     plugins::{
-        clipboard::{ClipboardBridgePlugin, ClipboardClient, ClipboardMimeContent},
+        clipboard::{ClipboardClient, ClipboardMimeContent},
         permission::PermissionExt as _,
     },
     task::CommandQueue,
@@ -25,7 +25,7 @@ pub struct Clipboard {
 }
 
 fn revision(ability: &OpenHarmonyApp) -> Option<u32> {
-    ability.registered_plugin::<ClipboardBridgePlugin>().ok().flatten()?.revision().ok()
+    ClipboardClient::new(ability).ok()?.revision().ok()
 }
 
 impl Clipboard {

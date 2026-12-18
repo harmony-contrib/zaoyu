@@ -7,6 +7,6 @@
   "publish": false,
   "dependencies": {},
   "overrides": {
-    "@ohos-rs/ability": "1.0.0-beta.5"
+    "@ohos-rs/ability": "1.0.0-beta.11"
   }
 }
