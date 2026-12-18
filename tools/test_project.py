@@ -313,6 +313,47 @@ class PackageVerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "provenance is stale"):
                 changed.verify("editor", self.package())
 
+    def test_release_nolto_uses_separate_profile_and_target_dir(self):
+        catalog = self.root / "config/apps.json"
+        data = json.loads(catalog.read_text())
+        data["apps"].append({**self.app, "id": "nolto", "nativeCrate": "nolto-ability", "releaseNoLto": True})
+        catalog.write_text(json.dumps(data))
+        runner = project.Project("release", 2)
+        self.assertEqual(runner.rust_profile("editor"), "release")
+        self.assertEqual(runner.rust_profile("nolto"), "release-nolto")
+        self.assertEqual(project.Project("debug", 2).rust_profile("nolto"), "debug")
+
+        build_target = self.root / "cargo-target"
+        (build_target / project.TARGET / "release").mkdir(parents=True)
+        (build_target / project.TARGET / "release-nolto").mkdir(parents=True)
+        (build_target / project.TARGET / "release/libeditor_ability.so").write_bytes(self.library + b"lto")
+        (build_target / project.TARGET / "release-nolto/libnolto_ability.so").write_bytes(self.library + b"nolto")
+
+        def run(args, **kwargs):
+            if args[:2] == ["cargo", "metadata"]:
+                return json.dumps({"target_directory": str(build_target)})
+            return ""
+
+        with patch.object(runner, "native_environment"), patch.object(runner, "sdk", return_value=self.root / "sdk"), \
+                patch.object(runner, "run", side_effect=run) as command:
+            staged = runner.rust_products(["editor", "nolto"])
+        builds = [call.args[0] for call in command.call_args_list if call.args[0][:2] == ["cargo", "build"]]
+        self.assertEqual(len(builds), 2)
+        self.assertIn("--release", builds[0])
+        self.assertIn("editor-ability", builds[0])
+        self.assertNotIn("nolto-ability", builds[0])
+        self.assertIn("--profile", builds[1])
+        self.assertIn("release-nolto", builds[1])
+        self.assertIn("nolto-ability", builds[1])
+        self.assertEqual(staged["editor"].read_bytes(), self.library + b"lto")
+        self.assertEqual(staged["nolto"].read_bytes(), self.library + b"nolto")
+
+        # Toggling releaseNoLto invalidates native provenance.
+        before = runner.native_provenance("nolto")
+        data["apps"][-1]["releaseNoLto"] = False
+        catalog.write_text(json.dumps(data))
+        self.assertNotEqual(before, project.Project("release", 2).native_provenance("nolto"))
+
 
 if __name__ == "__main__":
     unittest.main()

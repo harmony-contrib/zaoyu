@@ -133,13 +133,21 @@ lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
 
-# Work around rustc 1.99.1 LLVM InstCombine hang (`SliceUpIllegalIntegerPHI`) on `fontcraft`
-# and ThinLTO re-optimization of `fontcraft`'s bitcode inside `glyphune-ability`
-# (`craft-font-library`, `skrifa`, `krilla`, `egui`, `wgpu`, etc. remain opt-level 3).
+# Work around rustc 1.99.1 LLVM InstCombine hang (`SliceUpIllegalIntegerPHI`) on `fontcraft`.
 [profile.release.package.fontcraft]
 opt-level = 0
 
-[profile.release.package.glyphune-ability]
+# Dedicated no-LTO release profile for products whose dependency graph includes an `opt-level = 0`
+# crate (`fontcraft`). Combining `lto = "thin"` with `glyphune-ability opt-level = 0` triggers a
+# rustc 1.99.1 ThinLTO miscompile in `fdeflate` on `aarch64-unknown-linux-ohos`, whereas
+# `opt-level >= 1` + ThinLTO re-triggers the `fontcraft` InstCombine hang. Disabling LTO keeps
+# `glyphune-ability` and all other dependencies at genuine `opt-level = 3` while `fontcraft`
+# remains at `opt-level = 0`.
+[profile.release-nolto]
+inherits = "release"
+lto = false
+
+[profile.release-nolto.package.fontcraft]
 opt-level = 0
 
 [patch.crates-io]
