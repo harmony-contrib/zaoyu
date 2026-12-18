@@ -1,8 +1,15 @@
 //! OpenHarmony lifecycle, sandbox persistence and native egui hosting.
 
 use super::logging;
+use artcraft_native::{FileDialogKind, Services};
 use openharmony_ability::OpenHarmonyApp;
-use std::{path::PathBuf, sync::OnceLock, time::SystemTime};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock, mpsc},
+    time::SystemTime,
+};
+use winit::platform::ohos::events::PlatformEvent;
+use zaoyu_ohos_common::grants::{DialogMode, DialogSpec, Grants, spawn_file_dialog};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../branding/visrune-128.png");
 
@@ -83,17 +90,28 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             Err(error) => log::warn!("Cannot open session log: {error}"),
         }
     }
-    let icon = eframe::icon_data::from_png_bytes(ICON_PNG).map_err(|error| format!("Cannot decode the Visrune icon: {error}"))?;
+    let grants = Arc::new(Grants::new(directory.clone()));
+    if let Err(error) = grants.restore_async("visrune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
+    let events = winit::platform::ohos::events::subscribe();
 
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Visrune")
             .with_app_id("com.richerfu.visrune")
-            .with_icon(icon)
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Visrune",
+    );
+    let dialog_ability = ability.clone();
+    let url_ability = ability.clone();
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -110,10 +128,62 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 icon_png: ICON_PNG,
                 attribution: "Visrune · 造隅。Based on ArtCraft Studio, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
             };
-            let app = artcraft_native::ArtcraftApp::with_branding(cc, branding, &directory);
+            let dialog_grants = Arc::clone(&grants);
+            let dialog_ctx = cc.egui_ctx.clone();
+            let services = Services {
+                file_dialog: Some(Box::new(move |request| {
+                    let mode = match request.kind {
+                        FileDialogKind::Open => DialogMode::Open,
+                        FileDialogKind::OpenMany => DialogMode::OpenMany,
+                        FileDialogKind::Save => DialogMode::Save,
+                        FileDialogKind::Folder => DialogMode::Folder,
+                    };
+                    let filters = request.filters.into_iter().map(|filter| (filter.name, filter.extensions)).collect();
+                    spawn_file_dialog(
+                        dialog_ability.clone(),
+                        Arc::clone(&dialog_grants),
+                        dialog_ctx.clone(),
+                        DialogSpec { mode, filters, directory: request.directory, file_name: request.file_name },
+                    )
+                })),
+                open_url: Some(Arc::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
+            };
+            let app = artcraft_native::ArtcraftApp::with_branding(cc, branding, &directory).with_services(services);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             log::info!("Visrune OpenHarmony workbench ready");
-            Ok(Box::new(app))
+            Ok(Box::new(App { app, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+struct App {
+    app: artcraft_native::ArtcraftApp,
+    grants: Arc<Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.app.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.app.ui(ui, frame);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for path in zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants) {
+            raw.dropped_files.push(Arc::new(zaoyu_ohos_common::grants::DroppedPathFile(path)));
+        }
+        self.app.raw_input_hook(ctx, raw);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.app.save(storage);
+    }
+
+    fn on_exit(&mut self) {
+        self.app.on_exit();
+    }
 }

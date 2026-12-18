@@ -182,6 +182,71 @@ class PackageVerificationTests(unittest.TestCase):
             report = self.root / f"target/native/debug/arm64-v8a/lib{product}_ability.json"
             self.assertEqual(json.loads(report.read_text())["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
 
+    def test_catalog_generates_dynamic_suite_meta_and_counts(self):
+        (self.root / "Cargo.toml").write_text(
+            '[workspace.package]\nversion = "0.22.0"\n'
+            '[workspace.dependencies]\nexample-engine = { git = "' + self.app["sourceRepository"]
+            + '", rev = "' + self.revision + '" }\n')
+        apps_data = {
+            "apps": [
+                {
+                    **self.app,
+                    "english": "Editor",
+                    "chinese": "造隅编辑",
+                    "bundleName": "com.richerfu.editor",
+                    "tagline": "Custom tagline",
+                    "blurb": "Custom blurb",
+                },
+                {
+                    "id": "nodune",
+                    "english": "Nodune",
+                    "chinese": "造隅工坊",
+                    "bundleName": "com.richerfu.nodune",
+                    "status": "integrated",
+                },
+                {
+                    "id": "future",
+                    "english": "Future",
+                    "chinese": "造隅未来",
+                    "bundleName": "com.richerfu.future",
+                    "status": "planned",
+                },
+            ]
+        }
+        (self.root / "config/apps.json").write_text(json.dumps(apps_data))
+        suite = self.root / "branding/app-suite"
+        suite.mkdir(parents=True)
+        (suite / "redesign-spec.json").write_text(json.dumps({
+            "apps": [
+                {"product": "editor", "bg": "#0C7E86", "symbol": "凤凰", "rationale": "Fallback blurb"},
+                {"product": "nodune", "bg": "#244D4A", "symbol": "白泽"},
+            ]
+        }))
+        (suite / "names.json").write_text(json.dumps({
+            "apps": [
+                {"product_slug": "editor", "category": "影像", "purpose": "图像编辑"},
+                {"product_slug": "future", "category": "影音", "purpose": "音频创作", "bg": "#3E6479", "symbol": "夔"},
+            ]
+        }))
+        media = self.root / "AppScope/resources/base/media"
+        media.mkdir(parents=True)
+        (media / "editor_icon.png").write_bytes(b"png")
+
+        runner = project.Project("debug", 2)
+        runner.catalog()
+
+        generated = (self.root / "entries/nodune/src/main/ets/catalog.ets").read_text()
+        self.assertIn('export const SUITE_VERSION: string = "v0.22.0";', generated)
+        self.assertIn("export const EDITOR_COUNT: number = 1;", generated)
+        self.assertIn('export const SUITE_CATEGORIES: string[] = ["影像", "影音"];', generated)
+        self.assertIn('symbol: "凤凰"', generated)
+        self.assertIn('color: "#0C7E86"', generated)
+        self.assertIn("icon: $r('app.media.editor_icon')", generated)
+        self.assertIn('tagline: "Custom tagline"', generated)
+        self.assertIn('blurb: "Custom blurb"', generated)
+        # Missing media icon falls back to app_icon without breaking ArkTS resource compilation.
+        self.assertIn("icon: $r('app.media.app_icon')", generated)
+
 
 if __name__ == "__main__":
     unittest.main()

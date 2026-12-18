@@ -20,7 +20,9 @@
         "photocraft-io",
         "photocraft-format",
         "photocraft-automation"
-      ]
+      ],
+      "tagline": "Image editing · 图像编辑、图层与基础修图",
+      "blurb": "Layers, masks, non-destructive adjustments, retouching and RAW photo workflow."
     },
     {
       "id": "vecrune",
@@ -37,7 +39,9 @@
         "vectorcraft-ui-egui",
         "vectorcraft-text",
         "vectorcraft-format"
-      ]
+      ],
+      "tagline": "Vector illustration · 矢量绘图与插画",
+      "blurb": "Pen and bezier tools, boolean path operations, multi-artboard layout and crisp SVG/PDF export."
     },
     {
       "id": "cliprune",
@@ -54,7 +58,9 @@
         "filmcraft-ui-egui",
         "filmcraft-text",
         "filmcraft-format"
-      ]
+      ],
+      "tagline": "Video editing, color & sound · 视频剪辑与时间线编辑",
+      "blurb": "Multi-track timeline editing, node/wheel color grading, keyframe effects and audio mixing."
     },
     {
       "id": "lutrune",
@@ -71,7 +77,9 @@
         "lightcraft-ui-egui",
         "lightcraft-raster",
         "lightcraft-codecs"
-      ]
+      ],
+      "tagline": "Photo library & raw develop · 照片管理与 RAW 调色",
+      "blurb": "Catalog organization, star/color ratings, non-destructive RAW development and film presets."
     },
     {
       "id": "pagrune",
@@ -86,7 +94,9 @@
       "upstreamCrates": [
         "pdfcraft-engine",
         "pdfcraft-ui-egui"
-      ]
+      ],
+      "tagline": "PDF reading & markup · PDF 阅读、整理与编辑",
+      "blurb": "Fast PDF viewing, highlights and annotations, page organization, signing and redaction."
     },
     {
       "id": "motrune",
@@ -103,7 +113,9 @@
         "effectcraft-ui-egui",
         "effectcraft-automation",
         "effectcraft-host"
-      ]
+      ],
+      "tagline": "Motion graphics & VFX · 动态图形与视觉特效",
+      "blurb": "Keyframe graph animation, procedural effects, 2D/3D layer compositing and motion design."
     },
     {
       "id": "layrune",
@@ -119,7 +131,9 @@
         "designcraft-engine",
         "designcraft-ui-egui",
         "designcraft-fonts"
-      ]
+      ],
+      "tagline": "Page layout & publishing · 页面排版与出版设计",
+      "blurb": "Master pages, baseline grids, linked text frames, typography styles and preflight print export."
     },
     {
       "id": "framune",
@@ -135,7 +149,9 @@
         "figcraft-engine",
         "figcraft-ui-egui",
         "figcraft-text"
-      ]
+      ],
+      "tagline": "Interface design & prototyping · 界面设计与交互原型",
+      "blurb": "Auto-layout frames, reusable components, design tokens, interactive flows and vector canvas."
     },
     {
       "id": "texune",
@@ -150,7 +166,9 @@
       "upstreamCrates": [
         "texturecraft-engine",
         "texturecraft-ui-egui"
-      ]
+      ],
+      "tagline": "3D texture painting · 三维模型纹理绘制",
+      "blurb": "Real-time PBR viewport painting, smart materials, procedural masks and multi-channel map export."
     },
     {
       "id": "shadrune",
@@ -165,7 +183,9 @@
       "upstreamCrates": [
         "materialcraft-engine",
         "materialcraft-ui-egui"
-      ]
+      ],
+      "tagline": "Procedural material authoring · 节点式程序化材质制作",
+      "blurb": "Node-based procedural noises, patterns and filters compiling live into PBR texture maps."
     },
     {
       "id": "quilrune",
@@ -182,7 +202,9 @@
         "wordcraft-ui-egui",
         "wordcraft-doc",
         "wordcraft-fonts"
-      ]
+      ],
+      "tagline": "Writing & document design · 文档写作与文字处理",
+      "blurb": "Structured long-form writing, styles, tables, footnotes, track changes and print-ready pages."
     },
     {
       "id": "sonune",
@@ -197,7 +219,9 @@
       "upstreamCrates": [
         "soundcraft-engine",
         "soundcraft-ui-egui"
-      ]
+      ],
+      "tagline": "Audio recording & mixing · 录音、音频编辑与混音",
+      "blurb": "Waveform and spectral editing, multi-track arrangement, real-time EQ/dynamics and mastering."
     },
     {
       "id": "deckune",
@@ -213,7 +237,9 @@
         "deckcraft-engine",
         "deckcraft-ui-egui",
         "deckcraft-fonts"
-      ]
+      ],
+      "tagline": "Presentations & slide shows · 幻灯片制作与演示",
+      "blurb": "Slide masters, built-in themes, speaker notes, vector diagrams and smooth transitions."
     },
     {
       "id": "dimrune",
@@ -229,7 +255,9 @@
         "cadcraft-engine",
         "cadcraft-ui-egui",
         "cadcraft-io"
-      ]
+      ],
+      "tagline": "CAD drafting & engineering · 计算机辅助制图",
+      "blurb": "Precision 2D/3D drafting, object snaps, layers, dimensions, command line and DWG/DXF support."
     },
     {
       "id": "gridrune",
@@ -244,7 +272,9 @@
       "upstreamCrates": [
         "gridcraft-engine",
         "gridcraft-ui-egui"
-      ]
+      ],
+      "tagline": "Spreadsheets & data analysis · 电子表格与数据分析",
+      "blurb": "Fast formula engine, pivot tables, charts, conditional formatting and XLSX/CSV workbooks."
     },
     {
       "id": "modune",
@@ -261,7 +291,9 @@
         "craft-anything-ui-egui",
         "craft-anything-ai",
         "craft-anything-setup"
-      ]
+      ],
+      "tagline": "Software exploration & building · 软件探索与应用构建",
+      "blurb": "Find out how any software works, then craft your own with an extensible workbench."
     },
     {
       "id": "visrune",
@@ -275,7 +307,9 @@
       "sourceRepository": "https://github.com/harmony-contrib/artcraft.git",
       "upstreamCrates": [
         "artcraft_native"
-      ]
+      ],
+      "tagline": "Generative visual studio · AI 图像与视频创作",
+      "blurb": "Unified creative studio for AI image, video, audio and 3D stage generation."
     },
     {
       "id": "nodune",
@@ -284,7 +318,9 @@
       "chinese": "造隅工坊",
       "bundleName": "com.richerfu.nodune",
       "status": "integrated",
-      "entry": "entries/nodune"
+      "entry": "entries/nodune",
+      "tagline": "Creative suite launcher · 应用管理与套件入口",
+      "blurb": "Unified launcher and catalog for the Zaoyu Creative Suite on HarmonyOS."
     }
   ]
 }

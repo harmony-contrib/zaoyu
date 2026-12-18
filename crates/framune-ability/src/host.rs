@@ -5,17 +5,19 @@ mod files;
 mod logging;
 
 use figcraft_engine::Session;
-use figcraft_ui_egui::{DialogFuture, FigApp, Services, windows};
+use figcraft_ui_egui::{DialogFuture, FigApp, Services, TextFuture, windows};
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     task::{Poll, Waker},
 };
 use winit::platform::ohos::{
+    events::PlatformEvent,
     plugins::files::{FileDialogFilter, FileDialogOptions},
     task,
 };
+use zaoyu_ohos_common::clipboard::ClipboardHelper;
 
 const ICON: &[u8] = include_bytes!("../../../branding/framune-128.png");
 
@@ -39,17 +41,20 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
     session.execute("file.new", &serde_json::json!({})).map_err(|error| error.to_string())?;
-    figcraft_ui_egui::i18n::set(&session.prefs.language, None);
+    let system_lang = zaoyu_ohos_common::config::system_language(&ability);
+    figcraft_ui_egui::i18n::set(&session.prefs.language, system_lang.as_deref());
 
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Framune")
-        .with_app_id("com.richerfu.framune")
-        .with_inner_size([1280.0, 820.0])
-        .with_min_inner_size([800.0, 500.0])
-        .with_drag_and_drop(true);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON) {
-        viewport = viewport.with_icon(icon);
-    }
+    let events = winit::platform::ohos::events::subscribe();
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
+            .with_title("Framune")
+            .with_app_id("com.richerfu.framune")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([800.0, 500.0])
+            .with_drag_and_drop(true),
+        ICON,
+        "Framune",
+    );
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability.clone()),
         viewport,
@@ -66,6 +71,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             figcraft_ui_egui::framework::install(&cc.egui_ctx)?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let repaint = cc.egui_ctx.clone();
             if let Err(error) = std::thread::Builder::new().name("framune-fonts".into()).spawn(move || {
                 figcraft_text::scan_system_fonts();
@@ -73,12 +79,19 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             }) {
                 log::warn!("Could not start the Framune font scan: {error}");
             }
-            let host_services = HostServices { ability, grants, directory: directory.clone(), context: cc.egui_ctx.clone() };
+            let clipboard = ClipboardHelper::new(ability.clone());
+            let host_services = HostServices {
+                ability,
+                clipboard,
+                grants: Arc::clone(&grants),
+                directory: directory.clone(),
+                context: cc.egui_ctx.clone(),
+            };
             let mut fig = FigApp::new(session, Box::new(host_services));
             fig.ui.home = true;
             windows::install(fig);
             log::info!("Framune {} OpenHarmony editor ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { directory, title: "Framune".into() }))
+            Ok(Box::new(App { directory, title: "Framune".into(), grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -86,15 +99,21 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
 
 struct HostServices {
     ability: OpenHarmonyApp,
+    clipboard: ClipboardHelper,
     grants: Arc<files::Grants>,
     directory: PathBuf,
     context: egui::Context,
 }
 
-#[derive(Default)]
-struct DialogState {
-    result: Option<Option<PathBuf>>,
+struct AsyncSlot<T> {
+    result: Option<T>,
     waker: Option<Waker>,
+}
+
+impl<T> Default for AsyncSlot<T> {
+    fn default() -> Self {
+        Self { result: None, waker: None }
+    }
 }
 
 impl HostServices {
@@ -102,7 +121,7 @@ impl HostServices {
         let ability = self.ability.clone();
         let grants = Arc::clone(&self.grants);
         let repaint = self.context.clone();
-        let state = Arc::new(Mutex::new(DialogState::default()));
+        let state = Arc::new(Mutex::new(AsyncSlot::<Option<PathBuf>>::default()));
         let answer = Arc::clone(&state);
         // Both the bridge and grant activation stay off the egui thread. The future is woken
         // only when an answer arrives; it does not spin while the system picker is open.
@@ -165,15 +184,56 @@ impl Services for HostServices {
         figcraft_ui_egui::egui_copy_text(&self.context, text);
     }
 
+    fn clipboard_get_text(&mut self) -> Option<String> {
+        self.clipboard.read_text_blocking()
+    }
+
+    fn clipboard_read_text(&mut self) -> TextFuture {
+        let ability = self.ability.clone();
+        let repaint = self.context.clone();
+        let state = Arc::new(Mutex::new(AsyncSlot::<Result<Option<String>, ()>>::default()));
+        let answer = Arc::clone(&state);
+        task::spawn(async move {
+            let result = match zaoyu_ohos_common::clipboard::read_text_async(&ability).await {
+                Ok(text) => Ok(text),
+                Err(error) => {
+                    log::warn!("Framune pasteboard text read failed: {error}");
+                    Err(())
+                }
+            };
+            let waker = {
+                let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+                answer.result = Some(result);
+                answer.waker.take()
+            };
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+            repaint.request_repaint();
+        });
+        Box::pin(std::future::poll_fn(move |context| {
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(result) = state.result.take() {
+                Poll::Ready(result)
+            } else {
+                state.waker = Some(context.waker().clone());
+                Poll::Pending
+            }
+        }))
+    }
+
     fn clipboard_set_png(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.clipboard.write_image(width, height, rgba.to_vec());
         figcraft_ui_egui::egui_copy_png(&self.context, width, height, rgba);
     }
 
+    fn clipboard_get_png(&mut self) -> Option<Vec<u8>> {
+        self.clipboard.read_image_png_blocking()
+    }
+
     fn open_url(&mut self, url: &str) {
-        if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
-            self.context.open_url(egui::OpenUrl::new_tab(url));
-        } else {
-            log::warn!("Only HTTP, HTTPS and mailto links can be opened");
+        if let Err(error) = zaoyu_ohos_common::url::open_url(&self.ability, url) {
+            log::warn!("{error}");
         }
     }
 
@@ -182,10 +242,11 @@ impl Services for HostServices {
     }
 
     fn system_dark(&self) -> Option<bool> {
-        match self.ability.config().color_mode {
-            openharmony_ability::ColorMode::Light => Some(false),
-            _ => Some(true),
-        }
+        Some(zaoyu_ohos_common::config::prefers_dark(&self.ability))
+    }
+
+    fn system_language(&self) -> Option<String> {
+        zaoyu_ohos_common::config::system_language(&self.ability)
     }
 }
 
@@ -197,6 +258,8 @@ fn dialog_options(kind: &str, title: &str, extensions: &[&str]) -> FileDialogOpt
 struct App {
     directory: PathBuf,
     title: String,
+    grants: Arc<files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl eframe::App for App {
@@ -217,6 +280,14 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for event in self.events.try_iter() {
+            if let PlatformEvent::Want { uri, .. } = event
+                && !uri.is_empty()
+                && let Some(path) = self.grants.resolve_want(&uri)
+            {
+                raw.dropped_files.push(Arc::new(zaoyu_ohos_common::grants::DroppedPathFile(path)));
+            }
+        }
         if let Some(events) = windows::with_app(|fig| {
             fig.before_input(ctx);
             windows::take_input(fig, raw.viewport_id)

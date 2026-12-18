@@ -4,9 +4,12 @@ use cadcraft_ui_egui::CadApp;
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, mpsc},
     time::SystemTime,
 };
+use winit::platform::ohos::events::PlatformEvent;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../branding/dimrune-128.png");
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -89,16 +92,26 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     install_io();
     cadcraft_engine::settings_dir::set(Some(directory.clone()));
     let grants = Arc::new(crate::host::files::Grants::new(directory.clone()));
-    grants.restore();
+    if let Err(error) = grants.restore_async("dimrune-grants") {
+        log::warn!("Could not start background grant restore; restoring inline: {error}");
+        grants.restore();
+    }
     let pick_ability = ability.clone();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability),
-        viewport: egui::ViewportBuilder::default()
+    let system_languages = zaoyu_ohos_common::config::system_languages(&ability);
+    let events = winit::platform::ohos::events::subscribe();
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Dimrune")
             .with_app_id("com.richerfu.dimrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Dimrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -106,26 +119,24 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     };
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     options.stencil_buffer = 8;
-    match eframe::icon_data::from_png_bytes(include_bytes!("../../../../branding/dimrune-128.png")) {
-        Ok(icon) => options.viewport = options.viewport.with_icon(icon),
-        Err(error) => log::warn!("could not load Dimrune icon: {error}"),
-    }
     eframe::run_native(
         "Dimrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let services = cadcraft_ui_egui::Services {
                 file_dialog: Some(crate::host::files::file_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 branding: Some(cadcraft_ui_egui::Branding {
                     name: "Dimrune",
-                    icon_png: include_bytes!("../../../../branding/dimrune-128.png"),
+                    icon_png: ICON_PNG,
                     attribution: "Dimrune · 造隅。Based on CADCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
                 }),
                 ..Default::default()
             };
             let mut app = CadApp::new(cadcraft_engine::Session::empty(), services);
+            app.system_languages = system_languages;
             if let Some(profile) = cc.storage.and_then(|storage| storage.get_string(cadcraft_ui_egui::options::PROFILE_KEY)) {
                 app.load_profile(&profile);
             }
@@ -143,7 +154,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             app.session.new_drawing(metric);
             app.ui.start_tab = true;
             log::info!("Dimrune OpenHarmony workbench ready");
-            Ok(Box::new(App { app }))
+            Ok(Box::new(App { app, grants, events }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -169,10 +180,16 @@ fn install_io() {
 
 struct App {
     app: CadApp,
+    grants: Arc<crate::host::files::Grants>,
+    events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        for path in zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants) {
+            self.app.ui.start_tab = false;
+            self.app.open_path(&path);
+        }
         self.app.guarded_logic(ctx);
         if std::mem::take(&mut self.app.quit_requested) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

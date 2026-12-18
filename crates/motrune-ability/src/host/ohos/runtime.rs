@@ -3,13 +3,15 @@
 use super::{clipboard, files, logging, persistence};
 
 use effectcraft_ui_egui::EffectcraftApp;
-use openharmony_ability::{ColorMode, OpenHarmonyApp};
+use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
     sync::{Arc, mpsc},
     time::Duration,
 };
 use winit::platform::ohos::events::PlatformEvent;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/motrune-128.png");
 
 pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::install()?;
@@ -48,14 +50,19 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
 
     // Subscribe before creating the first rendering surface so launch Wants are retained.
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Motrune")
             .with_app_id("com.richerfu.motrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Motrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -76,6 +83,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             effectcraft_ui_egui::framework::install(&cc.egui_ctx)?;
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             EffectcraftApp::install_ime_reset_hooks(&cc.egui_ctx);
             cc.egui_ctx.set_embed_viewports(true);
             let gpu_failures = effectcraft_ui_egui::gpu_failure::GpuFailureBridge::new(&cc.egui_ctx);
@@ -115,10 +123,10 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let recovery = session.begin_recovery();
             let mut app = EffectcraftApp::new(session);
             app.hooks.branding = Some(effectcraft_ui_egui::Branding {
-                    name: "Motrune",
-                    icon_png: include_bytes!("../../../../../branding/motrune-128.png"),
-                    attribution: "Motrune · 造隅。Based on EffectCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
-                });
+                name: "Motrune",
+                icon_png: ICON_PNG,
+                attribution: "Motrune · 造隅。Based on EffectCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
+            });
             app.set_gpu_failure_bridge(gpu_failures);
             app.ui.start_screen = app.session.prefs.startup.show_home_on_launch && !cfg!(feature = "ohos-control");
             if let Some(recovery) = recovery {
@@ -130,11 +138,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             app.hooks.file_dialog_async_with_options =
                 Some(Box::new(move |request, done| files::dialog(file_app.clone(), Arc::clone(&file_grants), file_ctx.clone(), request, done)));
             app.hooks.clipboard_text = Some(clipboard::text_service(ability.clone()));
-            app.hooks.system_theme = Some(Box::new(move |_| match ability.config().color_mode {
-                ColorMode::Light => Some(egui::Theme::Light),
-                ColorMode::Dark => Some(egui::Theme::Dark),
-                ColorMode::NoSet => None,
-            }));
+            app.hooks.system_theme = Some(Box::new(move |_| zaoyu_ohos_common::config::system_egui_theme(&ability)));
             // cpal 0.16 does not implement OHOS. The audio hooks stay unset, so preview
             // remains usable without trying to initialize a Linux/ALSA device.
             #[cfg(feature = "ohos-control")]
@@ -191,12 +195,12 @@ impl eframe::App for Host {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.loading(ui.ctx()) {
-            paint_startup_splash(
+            zaoyu_ohos_common::splash::paint_startup_splash(
                 ui,
-                include_bytes!("../../../../../branding/motrune-128.png"),
+                ICON_PNG,
                 "Motrune",
-                "EffectCraft · 造隅特效",
-                egui::Color32::from_rgb(0xE0, 0x36, 0x8F),
+                "EffectCraft · 造隅动效",
+                egui::Color32::from_rgb(0x53, 0x53, 0x98),
                 self.startup_error.as_deref().unwrap_or("Loading installed fonts and file access…"),
                 self.startup_error.is_some(),
             );
@@ -239,64 +243,4 @@ impl egui::DroppedFile for OpenedFile {
         effectcraft_engine::Services::read_file(&effectcraft_engine::FsServices, &self.0.to_string_lossy())
             .map_err(|error| error.to_string())
     }
-}
-
-fn paint_startup_splash(
-    ui: &mut egui::Ui,
-    icon_png: &[u8],
-    name: &str,
-    subtitle: &str,
-    accent: egui::Color32,
-    status: &str,
-    is_error: bool,
-) {
-    let bg = egui::Color32::from_rgb(0x12, 0x13, 0x16);
-    let card_bg = egui::Color32::from_rgb(0x18, 0x1A, 0x1F);
-    let border = egui::Color32::from_rgb(0x2A, 0x2D, 0x35);
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        let card_size = egui::vec2(360.0, 236.0);
-        let card_rect = egui::Rect::from_center_size(rect.center(), card_size);
-        let painter = ui.painter();
-        painter.rect_filled(card_rect, 16.0, card_bg);
-        painter.rect_stroke(card_rect, 16.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-        let bar_rect = egui::Rect::from_min_size(card_rect.min + egui::vec2(16.0, 0.0), egui::vec2(card_size.x - 32.0, 3.0));
-        painter.rect_filled(bar_rect, 2.0, accent);
-
-        let key = egui::Id::unique(("zaoyu_splash_icon", name));
-        let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(key)).or_else(|| {
-            let icon = eframe::icon_data::from_png_bytes(icon_png).ok()?;
-            let size = [usize::try_from(icon.width).ok()?, usize::try_from(icon.height).ok()?];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-            let handle = ui.ctx().load_texture(format!("{name}-splash-icon"), image, egui::TextureOptions::LINEAR);
-            ui.ctx().data_mut(|data| data.insert_temp(key, handle.clone()));
-            Some(handle)
-        });
-
-        let inner = card_rect.shrink2(egui::vec2(24.0, 24.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
-            ui.add_space(6.0);
-            if let Some(texture) = texture {
-                let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(texture.id(), icon_rect, uv, egui::Color32::WHITE);
-            }
-            ui.add_space(12.0);
-            ui.label(egui::RichText::new(name).size(22.0).strong().color(egui::Color32::WHITE));
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(subtitle).size(12.5).color(accent));
-            ui.add_space(18.0);
-            if is_error {
-                ui.label(egui::RichText::new(status).size(12.5).color(egui::Color32::from_rgb(0xFF, 0x7A, 0x85)));
-            } else {
-                ui.horizontal(|ui| {
-                    let width = ui.available_width();
-                    ui.add_space(((width - 240.0) * 0.5).max(0.0));
-                    ui.spinner();
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(status).size(12.5).color(egui::Color32::from_rgb(0x9A, 0x9D, 0xA6)));
-                });
-            }
-        });
-    });
 }

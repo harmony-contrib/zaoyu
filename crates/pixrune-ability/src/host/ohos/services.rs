@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 use winit::platform::ohos::{
-    plugins::{clipboard::ClipboardClient, permission::PermissionExt as _, url::UrlExt as _},
+    plugins::{clipboard::ClipboardClient, permission::PermissionExt as _},
     task,
 };
 
@@ -194,6 +194,7 @@ pub fn build(
     let writes = commands.clone();
     let clipboard_read_app = ability.clone();
     let clipboard_ctx = egui_ctx.clone();
+    let want_grants = Arc::clone(grants);
 
     Services {
         branding: Some(photocraft_ui_egui::Branding {
@@ -227,15 +228,7 @@ pub fn build(
         automation_save,
         automation_command,
         automation_authorize,
-        open_url: Some(Box::new(move |url| {
-            let future = url_app.open_url(url);
-            task::spawn(async move {
-                if let Err(error) = future.await {
-                    log::warn!("Open URL failed: {error}");
-                }
-            });
-            Ok(())
-        })),
+        open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_app, url))),
         clipboard_set_image: Some(Box::new(move |width, height, bytes| {
             let app = clipboard_write_app.clone();
             let bytes = bytes.to_vec();
@@ -283,10 +276,9 @@ pub fn build(
             events
                 .try_iter()
                 .filter_map(|event| match event {
-                    winit::platform::ohos::events::PlatformEvent::Want { uri, .. } if !uri.is_empty() => {
-                        winit::platform::ohos::drag_drop::file_path(&uri)
-                            .map(|path| photocraft_ui_egui::OsEvent::Open(vec![path.to_string_lossy().into_owned()]))
-                    }
+                    winit::platform::ohos::events::PlatformEvent::Want { uri, .. } if !uri.is_empty() => want_grants
+                        .resolve_want(&uri)
+                        .map(|path| photocraft_ui_egui::OsEvent::Open(vec![path.to_string_lossy().into_owned()])),
                     _ => None,
                 })
                 .collect()

@@ -6,6 +6,8 @@ use photocraft_engine::Session;
 use photocraft_ui_egui::PhotocraftApp;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
+const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pixrune-128.png");
+
 pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = logging::install_logger();
     logging::install_panic_hook();
@@ -36,14 +38,19 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         })
         .map_err(|error| error.to_string())?;
     let events = winit::platform::ohos::events::subscribe();
-    let mut options = eframe::NativeOptions {
-        openharmony_app: Some(ability.clone()),
-        viewport: egui::ViewportBuilder::default()
+    let viewport = zaoyu_ohos_common::icon::apply_window_icon(
+        egui::ViewportBuilder::default()
             .with_title("Pixrune")
             .with_app_id("com.richerfu.pixrune")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
+        ICON_PNG,
+        "Pixrune",
+    );
+    let mut options = eframe::NativeOptions {
+        openharmony_app: Some(ability.clone()),
+        viewport,
         persistence_path: Some(directory.join("ui.ron")),
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
@@ -56,6 +63,7 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
+            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let render_state = cc.wgpu_render_state.clone();
             let screen_pick = display::screen_color_service(cc);
@@ -86,6 +94,7 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 });
                 let services = services::build(&ability, &grants, &ctx, events, Some(cursor_pos), screen_pick, automation);
                 let mut app = PhotocraftApp::with_context(ctx.clone(), Session::new(), services);
+                zaoyu_ohos_common::fonts::install_cjk_fallback(&ctx);
                 app.background_jobs = true;
                 if let Some(receiver) = monitor {
                     app.services.read_displays = Some(Arc::new(display::detect_async));
@@ -156,12 +165,12 @@ impl eframe::App for StartupApp {
         if let Some(app) = &mut self.app {
             app.ui(ui, frame);
         } else {
-            paint_startup_splash(
+            zaoyu_ohos_common::splash::paint_startup_splash(
                 ui,
-                include_bytes!("../../../../../branding/pixrune-128.png"),
+                ICON_PNG,
                 "Pixrune",
                 "PhotoCraft · 造隅修图",
-                egui::Color32::from_rgb(0x2F, 0x7B, 0xF5),
+                egui::Color32::from_rgb(0x0C, 0x7E, 0x86),
                 self.error.as_deref().unwrap_or("Loading installed fonts…"),
                 self.error.is_some(),
             );
@@ -173,64 +182,4 @@ impl eframe::App for StartupApp {
             app.raw_input_hook(ctx, input);
         }
     }
-}
-
-fn paint_startup_splash(
-    ui: &mut egui::Ui,
-    icon_png: &[u8],
-    name: &str,
-    subtitle: &str,
-    accent: egui::Color32,
-    status: &str,
-    is_error: bool,
-) {
-    let bg = egui::Color32::from_rgb(0x12, 0x13, 0x16);
-    let card_bg = egui::Color32::from_rgb(0x18, 0x1A, 0x1F);
-    let border = egui::Color32::from_rgb(0x2A, 0x2D, 0x35);
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        let card_size = egui::vec2(360.0, 236.0);
-        let card_rect = egui::Rect::from_center_size(rect.center(), card_size);
-        let painter = ui.painter();
-        painter.rect_filled(card_rect, 16.0, card_bg);
-        painter.rect_stroke(card_rect, 16.0, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-        let bar_rect = egui::Rect::from_min_size(card_rect.min + egui::vec2(16.0, 0.0), egui::vec2(card_size.x - 32.0, 3.0));
-        painter.rect_filled(bar_rect, 2.0, accent);
-
-        let key = egui::Id::unique(("zaoyu_splash_icon", name));
-        let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(key)).or_else(|| {
-            let icon = eframe::icon_data::from_png_bytes(icon_png).ok()?;
-            let size = [usize::try_from(icon.width).ok()?, usize::try_from(icon.height).ok()?];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-            let handle = ui.ctx().load_texture(format!("{name}-splash-icon"), image, egui::TextureOptions::LINEAR);
-            ui.ctx().data_mut(|data| data.insert_temp(key, handle.clone()));
-            Some(handle)
-        });
-
-        let inner = card_rect.shrink2(egui::vec2(24.0, 24.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
-            ui.add_space(6.0);
-            if let Some(texture) = texture {
-                let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(texture.id(), icon_rect, uv, egui::Color32::WHITE);
-            }
-            ui.add_space(12.0);
-            ui.label(egui::RichText::new(name).size(22.0).strong().color(egui::Color32::WHITE));
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(subtitle).size(12.5).color(accent));
-            ui.add_space(18.0);
-            if is_error {
-                ui.label(egui::RichText::new(status).size(12.5).color(egui::Color32::from_rgb(0xFF, 0x7A, 0x85)));
-            } else {
-                ui.horizontal(|ui| {
-                    let width = ui.available_width();
-                    ui.add_space(((width - 180.0) * 0.5).max(0.0));
-                    ui.spinner();
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(status).size(12.5).color(egui::Color32::from_rgb(0x9A, 0x9D, 0xA6)));
-                });
-            }
-        });
-    });
 }

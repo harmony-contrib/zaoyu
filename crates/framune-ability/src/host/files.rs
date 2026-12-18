@@ -103,6 +103,10 @@ impl Grants {
         self.persist(&response.files, true)?;
         Ok(true)
     }
+
+    pub(super) fn resolve_want(&self, uri: &str) -> Option<PathBuf> {
+        zaoyu_ohos_common::grants::resolve_want_with(uri, |uris, writable| self.persist(uris, writable))
+    }
 }
 
 /// Run from the Ability worker; an empty result is a cancelled dialog.
