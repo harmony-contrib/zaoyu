@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tomllib
@@ -30,10 +31,11 @@ class Project:
         self.initial_encoded_flags = self.env.get("CARGO_ENCODED_RUSTFLAGS", "")
         native_keys = {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER",
                        "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN", "OHOS_NDK_HOME",
-                       "OHOS_SDK_HOME", "DEVECO_SDK_HOME", "CC", "CXX", "AR", "CFLAGS", "CXXFLAGS"}
+                       "OHOS_SDK_HOME", "DEVECO_SDK_HOME", "CC", "CXX", "AR", "CFLAGS", "CXXFLAGS",
+                       "CXXSTDLIB"}
         self.native_build_environment = {
             key: value for key, value in self.env.items()
-            if key in native_keys or key.startswith(("CARGO_PROFILE_", "CARGO_TARGET_", "CC_", "CXX_", "AR_", "CFLAGS_", "CXXFLAGS_"))
+            if key in native_keys or key.startswith(("CARGO_PROFILE_", "CARGO_TARGET_", "CC_", "CXX_", "AR_", "CFLAGS_", "CXXFLAGS_", "CXXSTDLIB_"))
         }
         self.catalog_data = json.loads((ROOT / "config/apps.json").read_text())
         self.apps = {app["id"]: app for app in self.catalog_data["apps"]}
@@ -103,6 +105,7 @@ class Project:
         self.env["AR_aarch64_unknown_linux_ohos"] = str(native / "llvm/bin/llvm-ar")
         self.env["CFLAGS_aarch64_unknown_linux_ohos"] = f'--target=aarch64-linux-ohos --sysroot={native / "sysroot"}'
         self.env["CXXFLAGS_aarch64_unknown_linux_ohos"] = f'--target=aarch64-linux-ohos --sysroot={native / "sysroot"}'
+        self.env.setdefault("CXXSTDLIB_aarch64_unknown_linux_ohos", "")
         flags = self.initial_encoded_flags
         if not flags and self.env.get("RUSTFLAGS"):
             import shlex
@@ -338,6 +341,83 @@ class Project:
         if len(data) < 20 or data[:6] != b"\x7fELF\x02\x01" or int.from_bytes(data[18:20], "little") != 183:
             raise RuntimeError(f"{label} is not a 64-bit ARM ELF library")
 
+    @staticmethod
+    def elf_needed_libraries(data: bytes) -> tuple[str, ...]:
+        """Parse DT_NEEDED shared library names from a 64-bit little-endian ELF binary."""
+        if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+            return ()
+        e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
+        e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from("<HHHH", data, 54)
+
+        def read_cstr(blob: bytes, offset: int) -> str:
+            if offset < 0 or offset >= len(blob):
+                return ""
+            end = blob.find(b"\x00", offset)
+            if end == -1:
+                end = len(blob)
+            return blob[offset:end].decode("utf-8", errors="replace")
+
+        if e_shoff and e_shnum and e_shentsize >= 64 and e_shoff + e_shnum * e_shentsize <= len(data):
+            sections = [
+                struct.unpack_from("<IIQQQQIIQQ", data, e_shoff + index * e_shentsize)
+                for index in range(e_shnum)
+            ]
+            for sec in sections:
+                sh_type, sh_offset, sh_size, sh_link = sec[1], sec[4], sec[5], sec[6]
+                if sh_type != 6:  # SHT_DYNAMIC
+                    continue
+                if sh_link >= len(sections) or sh_offset + sh_size > len(data):
+                    continue
+                str_sec = sections[sh_link]
+                str_off, str_size = str_sec[4], str_sec[5]
+                if str_off + str_size > len(data):
+                    continue
+                strtab = data[str_off:str_off + str_size]
+                needed: list[str] = []
+                for pos in range(sh_offset, sh_offset + sh_size - 15, 16):
+                    d_tag, d_val = struct.unpack_from("<qQ", data, pos)
+                    if d_tag == 0:  # DT_NULL
+                        break
+                    if d_tag == 1:  # DT_NEEDED
+                        name = read_cstr(strtab, d_val)
+                        if name:
+                            needed.append(name)
+                return tuple(needed)
+
+        if e_phoff and e_phnum and e_phentsize >= 56 and e_phoff + e_phnum * e_phentsize <= len(data):
+            loads: list[tuple[int, int, int]] = []
+            dynamic: tuple[int, int] | None = None
+            for index in range(e_phnum):
+                p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _memsz, _align = struct.unpack_from(
+                    "<IIQQQQQQ", data, e_phoff + index * e_phentsize
+                )
+                if p_type == 1:  # PT_LOAD
+                    loads.append((p_vaddr, p_offset, p_filesz))
+                elif p_type == 2:  # PT_DYNAMIC
+                    dynamic = (p_offset, p_filesz)
+            if dynamic and dynamic[0] + dynamic[1] <= len(data):
+                dyn_off, dyn_size = dynamic
+                strtab_vaddr: int | None = None
+                strtab_size = 0
+                needed_offsets: list[int] = []
+                for pos in range(dyn_off, dyn_off + dyn_size - 15, 16):
+                    d_tag, d_val = struct.unpack_from("<qQ", data, pos)
+                    if d_tag == 0:
+                        break
+                    if d_tag == 1:  # DT_NEEDED
+                        needed_offsets.append(d_val)
+                    elif d_tag == 5:  # DT_STRTAB
+                        strtab_vaddr = d_val
+                    elif d_tag == 10:  # DT_STRSZ
+                        strtab_size = d_val
+                if strtab_vaddr is not None and strtab_size > 0:
+                    for vaddr, offset, filesz in loads:
+                        if vaddr <= strtab_vaddr < vaddr + filesz:
+                            str_off = offset + (strtab_vaddr - vaddr)
+                            strtab = data[str_off:min(len(data), str_off + strtab_size)]
+                            return tuple(name for off in needed_offsets if (name := read_cstr(strtab, off)))
+        return ()
+
     def verify(self, product: str, hap: Path) -> dict:
         native_hash: str | None = None
         provenance: dict = {}
@@ -367,11 +447,17 @@ class Project:
                     raise RuntimeError(f"Unexpected native editor libraries: {native_libraries}")
                 if "resources/rawfile/zaoyu-licenses/upstream/LICENSE-MIT" not in archive.namelist():
                     raise RuntimeError("Package is missing upstream license notices")
-                self.check_elf(archive.read(library), library)
+                library_bytes = archive.read(library)
+                self.check_elf(library_bytes, library)
+                needed_libs = self.elf_needed_libraries(library_bytes)
+                if "libc++_shared.so" in needed_libs and "libs/arm64-v8a/libc++_shared.so" not in archive.namelist():
+                    raise RuntimeError(
+                        f"{library} requires libc++_shared.so, which is not packaged in the HAP"
+                    )
                 source = ROOT / "target/native" / self.mode / "arm64-v8a" / library_name
-                if archive.read(library) != source.read_bytes():
+                if library_bytes != source.read_bytes():
                     raise RuntimeError("Packaged native library differs from the current build")
-                native_hash = hashlib.sha256(archive.read(library)).hexdigest()
+                native_hash = hashlib.sha256(library_bytes).hexdigest()
                 provenance = json.loads(source.with_suffix(".json").read_text())
                 expected_provenance = {**self.native_provenance(product), "sha256": native_hash}
                 if provenance != expected_provenance:
