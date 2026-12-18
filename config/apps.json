@@ -370,6 +370,7 @@
       "status": "integrated",
       "entry": "entries/glyphune",
       "nativeCrate": "glyphune-ability",
+      "releaseNoLto": true,
       "sourceRepository": "https://github.com/harmony-contrib/fontcraft.git",
       "upstreamCrates": [
         "fontcraft"

@@ -253,6 +253,11 @@ class Project:
             raise RuntimeError(f"Install the Rust target: rustup target add {TARGET}")
         print(f"Rust target: {TARGET}")
 
+    def rust_profile(self, product: str) -> str:
+        if self.mode == "release":
+            return "release-nolto" if self.apps[product].get("releaseNoLto") else "release"
+        return "debug"
+
     def rust(self, product: str) -> Path:
         if not self.apps[product].get("nativeCrate"):
             raise RuntimeError(f"{product} does not contain a Rust library")
@@ -262,22 +267,30 @@ class Project:
         if not products:
             return {}
         self.native_environment()
-        args = ["cargo", "build", "--locked", "--target", TARGET,
-                "--lib", "-j", str(self.jobs)]
-        for product in products:
-            args.extend(["-p", self.apps[product]["nativeCrate"]])
-        if self.mode == "release":
-            args.append("--release")
-        if self.features:
-            args.extend(["--features", self.features])
         provenance = {product: self.native_provenance(product) for product in products}
-        self.run(args)
+        groups: dict[str, list[str]] = {}
+        for product in products:
+            groups.setdefault(self.rust_profile(product), []).append(product)
+        for profile, group in groups.items():
+            args = ["cargo", "build", "--locked", "--target", TARGET,
+                    "--lib", "-j", str(self.jobs)]
+            for product in group:
+                args.extend(["-p", self.apps[product]["nativeCrate"]])
+            if profile == "release":
+                args.append("--release")
+            elif profile != "debug":
+                args.extend(["--profile", profile])
+            if self.features:
+                args.extend(["--features", self.features])
+            self.run(args)
         if {product: self.native_provenance(product) for product in products} != provenance:
             raise RuntimeError("Rust inputs changed during compilation; rebuild from a stable workspace")
-        profile = "release" if self.mode == "release" else "debug"
         metadata = json.loads(self.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], capture=True))
-        target = Path(metadata["target_directory"]) / TARGET / profile
-        return {product: self.stage_native(product, target, provenance[product]) for product in products}
+        target_root = Path(metadata["target_directory"]) / TARGET
+        return {
+            product: self.stage_native(product, target_root / self.rust_profile(product), provenance[product])
+            for product in products
+        }
 
     def stage_native(self, product: str, target: Path, provenance: dict) -> Path:
         library_name = f"lib{self.apps[product]['nativeCrate'].replace('-', '_')}.so"
@@ -318,6 +331,7 @@ class Project:
                 if config.is_file():
                     digest.update(f"cargo-config/{index}/{name}\0".encode())
                     digest.update(hashlib.sha256(config.read_bytes()).digest())
+        digest.update(f"cargo-profile/{self.rust_profile(product)}\0".encode())
         digest.update(json.dumps(self.native_build_environment, sort_keys=True).encode())
         fonts = self.env.get("CRAFT_FONTS_DIR")
         if fonts:
