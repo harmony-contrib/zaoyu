@@ -28,7 +28,11 @@
     "build:deckune": "python3 tools/project.py build deckune",
     "build:dimrune": "python3 tools/project.py build dimrune",
     "build:modune": "python3 tools/project.py build modune",
-    "build:visrune": "python3 tools/project.py build visrune"
+    "build:visrune": "python3 tools/project.py build visrune",
+    "build:beatrune": "python3 tools/project.py build beatrune",
+    "build:kineune": "python3 tools/project.py build kineune",
+    "build:cutrune": "python3 tools/project.py build cutrune",
+    "build:glyphune": "python3 tools/project.py build glyphune"
   },
   "devDependencies": {
     "@ohos-rs/arkdown": "0.1.6"

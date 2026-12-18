@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "Cutrune"
+    },
+    {
+      "name": "clipboard_reason",
+      "value": "用于将您选择的矢量图形或文字粘贴到刻绘画布。"
+    }
+  ]
+}

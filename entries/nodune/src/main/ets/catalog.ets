@@ -22,7 +22,7 @@ export interface SuiteMeta {
 }
 
 export const SUITE_VERSION: string = "v0.21.0";
-export const EDITOR_COUNT: number = 17;
+export const EDITOR_COUNT: number = 21;
 export const SUITE_CATEGORIES: string[] = ["影像", "设计", "影音", "办公", "三维", "创作"];
 
 export const APPS: AppItem[] = [
@@ -161,6 +161,38 @@ export const APPS: AppItem[] = [
     "available": true,
     "status": "可使用",
     "category": "创作"
+  },
+  {
+    "id": "beatrune",
+    "english": "Beatrune",
+    "chinese": "造隅节拍",
+    "available": true,
+    "status": "可使用",
+    "category": "影音"
+  },
+  {
+    "id": "kineune",
+    "english": "Kineune",
+    "chinese": "造隅帧绘",
+    "available": true,
+    "status": "可使用",
+    "category": "影音"
+  },
+  {
+    "id": "cutrune",
+    "english": "Cutrune",
+    "chinese": "造隅刻绘",
+    "available": true,
+    "status": "可使用",
+    "category": "设计"
+  },
+  {
+    "id": "glyphune",
+    "english": "Glyphune",
+    "chinese": "造隅字库",
+    "available": true,
+    "status": "可使用",
+    "category": "办公"
   },
   {
     "id": "nodune",
@@ -359,6 +391,50 @@ export const SUITE_META: SuiteMeta[] = [
     color: "#BD6E5B",
     inkDark: "#D6A599",
     icon: $r('app.media.visrune_icon')
+  },
+  {
+    id: "beatrune",
+    upstream: "LoopCraft",
+    category: "影音",
+    symbol: "夔",
+    tagline: "Beat making & pattern sequencing · 鼓点编排与节拍制作",
+    blurb: "Step sequencer, piano roll, pattern playlist, mixer routing and SoundFont/sample instruments.",
+    color: "#5B457A",
+    inkDark: "#998CAD",
+    icon: $r('app.media.beatrune_icon')
+  },
+  {
+    id: "kineune",
+    upstream: "AniCraft",
+    category: "影音",
+    symbol: "青鸾",
+    tagline: "Frame-by-frame vector animation · 逐帧矢量动画制作",
+    blurb: "2D vector stage, onion skinning, timeline keyframes, bone rigging, symbols and Lottie/SVG/video export.",
+    color: "#B84A39",
+    inkDark: "#D38F84",
+    icon: $r('app.media.kineune_icon')
+  },
+  {
+    id: "cutrune",
+    upstream: "StencilCraft",
+    category: "设计",
+    symbol: "驺吾",
+    tagline: "Cutting templates & laser prep · 刻绘模版与激光切割准备",
+    blurb: "Vector cut paths, mat preview, print-and-cut registration marks, nesting and SVG/PDF/DXF/G-code export.",
+    color: "#566F44",
+    inkDark: "#96A68B",
+    icon: $r('app.media.cutrune_icon')
+  },
+  {
+    id: "glyphune",
+    upstream: "FontCraft",
+    category: "办公",
+    symbol: "活字与字格",
+    tagline: "Font library & glyph inspector · 字体管理、预览与字形检视",
+    blurb: "Browse system and imported fonts, preview specimens, inspect OpenType glyphs and export PDF specimens or web kits.",
+    color: "#344B6E",
+    inkDark: "#818FA5",
+    icon: $r('app.media.glyphune_icon')
   },
   {
     id: "nodune",

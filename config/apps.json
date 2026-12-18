@@ -312,6 +312,72 @@
       "blurb": "Unified creative studio for AI image, video, audio and 3D stage generation."
     },
     {
+      "id": "beatrune",
+      "upstreamName": "LoopCraft",
+      "english": "Beatrune",
+      "chinese": "造隅节拍",
+      "bundleName": "com.richerfu.beatrune",
+      "status": "integrated",
+      "entry": "entries/beatrune",
+      "nativeCrate": "beatrune-ability",
+      "sourceRepository": "https://github.com/harmony-contrib/loopcraft.git",
+      "upstreamCrates": [
+        "loopcraft-engine",
+        "loopcraft-ui-egui"
+      ],
+      "tagline": "Beat making & pattern sequencing · 鼓点编排与节拍制作",
+      "blurb": "Step sequencer, piano roll, pattern playlist, mixer routing and SoundFont/sample instruments."
+    },
+    {
+      "id": "kineune",
+      "upstreamName": "AniCraft",
+      "english": "Kineune",
+      "chinese": "造隅帧绘",
+      "bundleName": "com.richerfu.kineune",
+      "status": "integrated",
+      "entry": "entries/kineune",
+      "nativeCrate": "kineune-ability",
+      "sourceRepository": "https://github.com/harmony-contrib/anicraft.git",
+      "upstreamCrates": [
+        "anicraft"
+      ],
+      "tagline": "Frame-by-frame vector animation · 逐帧矢量动画制作",
+      "blurb": "2D vector stage, onion skinning, timeline keyframes, bone rigging, symbols and Lottie/SVG/video export."
+    },
+    {
+      "id": "cutrune",
+      "upstreamName": "StencilCraft",
+      "english": "Cutrune",
+      "chinese": "造隅刻绘",
+      "bundleName": "com.richerfu.cutrune",
+      "status": "integrated",
+      "entry": "entries/cutrune",
+      "nativeCrate": "cutrune-ability",
+      "sourceRepository": "https://github.com/harmony-contrib/stencilcraft.git",
+      "upstreamCrates": [
+        "stencilcraft",
+        "stencilcraft-ui-egui"
+      ],
+      "tagline": "Cutting templates & laser prep · 刻绘模版与激光切割准备",
+      "blurb": "Vector cut paths, mat preview, print-and-cut registration marks, nesting and SVG/PDF/DXF/G-code export."
+    },
+    {
+      "id": "glyphune",
+      "upstreamName": "FontCraft",
+      "english": "Glyphune",
+      "chinese": "造隅字库",
+      "bundleName": "com.richerfu.glyphune",
+      "status": "integrated",
+      "entry": "entries/glyphune",
+      "nativeCrate": "glyphune-ability",
+      "sourceRepository": "https://github.com/harmony-contrib/fontcraft.git",
+      "upstreamCrates": [
+        "fontcraft"
+      ],
+      "tagline": "Font library & glyph inspector · 字体管理、预览与字形检视",
+      "blurb": "Browse system and imported fonts, preview specimens, inspect OpenType glyphs and export PDF specimens or web kits."
+    },
+    {
       "id": "nodune",
       "upstreamName": "ArtCraft Launcher",
       "english": "Nodune",

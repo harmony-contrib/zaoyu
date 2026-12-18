@@ -304,6 +304,70 @@
             "useNormalizedOHMUrl": true
           }
         }
+      },
+      {
+        "name": "beatrune",
+        "bundleName": "com.richerfu.beatrune",
+        "vendor": "richerfu",
+        "label": "$string:beatrune_name",
+        "icon": "$media:beatrune_icon",
+        "compatibleSdkVersion": "6.0.2(22)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      },
+      {
+        "name": "kineune",
+        "bundleName": "com.richerfu.kineune",
+        "vendor": "richerfu",
+        "label": "$string:kineune_name",
+        "icon": "$media:kineune_icon",
+        "compatibleSdkVersion": "6.0.2(22)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      },
+      {
+        "name": "cutrune",
+        "bundleName": "com.richerfu.cutrune",
+        "vendor": "richerfu",
+        "label": "$string:cutrune_name",
+        "icon": "$media:cutrune_icon",
+        "compatibleSdkVersion": "6.0.2(22)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      },
+      {
+        "name": "glyphune",
+        "bundleName": "com.richerfu.glyphune",
+        "vendor": "richerfu",
+        "label": "$string:glyphune_name",
+        "icon": "$media:glyphune_icon",
+        "compatibleSdkVersion": "6.0.2(22)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
       }
     ],
     "buildModeSet": [
@@ -529,6 +593,54 @@
           "name": "default",
           "applyToProducts": [
             "visrune"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "beatrune",
+      "srcPath": "./entries/beatrune",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "beatrune"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kineune",
+      "srcPath": "./entries/kineune",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "kineune"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cutrune",
+      "srcPath": "./entries/cutrune",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "cutrune"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "glyphune",
+      "srcPath": "./entries/glyphune",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "glyphune"
           ]
         }
       ]

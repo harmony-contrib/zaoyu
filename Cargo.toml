@@ -66,6 +66,12 @@ craft-anything-ui-egui = { git = "https://github.com/harmony-contrib/craft-anyth
 craft-anything-ai = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
 craft-anything-setup = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
 artcraft_native = { git = "https://github.com/harmony-contrib/artcraft.git", rev = "0d91dd2ab1aa4bf3ccd2eac1b6199921bf2dc1e0", default-features = false }
+loopcraft-engine = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546" }
+loopcraft-ui-egui = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546", default-features = false }
+anicraft = { git = "https://github.com/harmony-contrib/anicraft.git", rev = "6a0768dc53596a9c22f745437afce8eda6ebb850", default-features = false, features = ["gpu-stage"] }
+stencilcraft = { git = "https://github.com/harmony-contrib/stencilcraft.git", rev = "9acbb36fb0c66128c48dd610236bfb4289d72d03", default-features = false }
+stencilcraft-ui-egui = { git = "https://github.com/harmony-contrib/stencilcraft.git", rev = "9acbb36fb0c66128c48dd610236bfb4289d72d03" }
+fontcraft = { git = "https://github.com/harmony-contrib/fontcraft.git", rev = "a258ff5236aedfc39b291a003e5bb5f823a491dc", default-features = false }
 serde = { version = "1", features = ["derive"] }
 png = "0.18"
 sys-locale = "0.3"
@@ -126,6 +132,15 @@ strip = "none"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# Work around rustc 1.99.1 LLVM InstCombine hang (`SliceUpIllegalIntegerPHI`) on `fontcraft`
+# and ThinLTO re-optimization of `fontcraft`'s bitcode inside `glyphune-ability`
+# (`craft-font-library`, `skrifa`, `krilla`, `egui`, `wgpu`, etc. remain opt-level 3).
+[profile.release.package.fontcraft]
+opt-level = 0
+
+[profile.release.package.glyphune-ability]
+opt-level = 0
 
 [patch.crates-io]
 hayro = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }

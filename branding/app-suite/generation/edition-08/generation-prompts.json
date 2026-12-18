@@ -1,0 +1,29 @@
+{
+  "generator": "built-in imagegen",
+  "edition": 8,
+  "date": "2026-12-18",
+  "beatrune": {
+    "symbol": "夔",
+    "bg": "#5B457A",
+    "prompt": "Use case: logo-brand. Asset: one square Beatrune ZAOYU application icon. Original Chinese mythological KUI 夔 (one-legged hornless thunder beast) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 contour lines and sparing hatch shading. Flat opaque muted purple background #5B457A, square 1254x1254 canvas, optically centered within safe margins. No horns, no second leg, no lightning, drum, text, border or frame.",
+    "output": "icons/masters/19-beat.png"
+  },
+  "kineune": {
+    "symbol": "青鸾",
+    "bg": "#B84A39",
+    "prompt": "Use case: logo-brand. Asset: one square Kineune ZAOYU application icon. Original Chinese mythological QINGLUAN 青鸾 (graceful mythical luan bird in flight) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 outlines and fine feather panels. Flat opaque terracotta background #B84A39, square 1254x1254 canvas, complete silhouette with graceful dual ribbon tail feathers. No flames, text, border or frame.",
+    "output": "icons/masters/20-anim.png"
+  },
+  "cutrune": {
+    "symbol": "驺吾",
+    "bg": "#566F44",
+    "prompt": "Use case: logo-brand. Asset: one square Cutrune ZAOYU application icon. Original Chinese mythological ZOUWU 驺吾 (white striped tiger-like auspicious beast with an extra-long curving tail) in refined Chinese woodblock print meets natural-history engraving style; warm parchment-ivory #F6EDD7 body, dark blue-black #142B32 crisp stripe engraving. Flat opaque olive-green background #566F44, square 1254x1254 canvas. No blades, scissors, text, border or frame.",
+    "output": "icons/masters/21-stencil.png"
+  },
+  "glyphune": {
+    "symbol": "活字与字格",
+    "bg": "#344B6E",
+    "prompt": "Use case: logo-brand. Asset: one square Glyphune ZAOYU Office application icon. Original editorial linocut meets natural-history engraving style; warm parchment-ivory #F6EDD7 stacked type specimen card with dark blue-black #142B32 serif 'Aa' between crisp cap-height and baseline guide rules and subtle corner hatching. Flat opaque deep slate-blue background #344B6E, square 1254x1254 canvas, complete centered motif with generous margins. No animals, extra text, border or frame.",
+    "output": "icons/masters/22-font.png"
+  }
+}

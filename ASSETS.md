@@ -2,19 +2,20 @@
 
 ## Current icon set
 
-The [18-app icon set](branding/app-suite/README.md) is design edition 7, approved
-on 2026-11-05 using the built-in imagegen tool. It includes 18 raster masters,
-72 opaque RGB PNG exports (1024 / 512 / 256 / 128 px), and two preview sheets.
+The [22-app icon set](branding/app-suite/README.md) is design edition 8, approved
+on 2026-12-18 using the built-in imagegen tool. It includes 22 raster masters,
+88 opaque RGB PNG exports (1024 / 512 / 256 / 128 px), and two preview sheets.
 
-Edition 7 applies the approved close-up compositions to all exports, preserving
-each creature's identifying features. Motrune now uses Bifang and Sonune uses
-four-legged Diting, generated using imagegen. Diting was refined using its own
-draft and this suite's Yinglong icon as inputs; these inputs and prompts are
-retained in [generation/edition-07](branding/app-suite/generation/edition-07/).
-The other 16 masters remain byte-for-byte unchanged, including the four Office
-masters from edition 3. Office symbols retain their smaller, complete layout.
-No upstream, ancient-art or modern character images were supplied as inputs.
-The same ivory engraving language is used across the suite.
+Edition 8 expands the suite from 18 to 22 apps by adding Beatrune (Kui / 夔),
+Kineune (Qingluan / 青鸾), Cutrune (Zouwu / 驺吾), and Glyphune (movable type
+and typographic specimen card / 活字与字格); generation metadata is recorded in
+[generation/edition-08](branding/app-suite/generation/edition-08/). All 18
+Edition 7 masters remain byte-for-byte unchanged (including Edition 7's Bifang
+and four-legged Diting in [generation/edition-07](branding/app-suite/generation/edition-07/)
+and the four earlier Office masters from edition 3). Office symbols retain their
+smaller, complete layout. No upstream, ancient-art or modern character images
+were supplied as inputs. The same ivory engraving language is used across the
+suite.
 
 [Mythology notes](branding/app-suite/mythology-notes.md) record the subjects,
 pronunciations, application associations and textual reference sources.
@@ -33,7 +34,7 @@ square backgrounds; the preview gallery applies optional masks only for display.
 
 `python3 tools/export_icons.py` uses Pillow to crop and resize the full masters
 using each design's approved `framing`, bake the composition into each PNG, and
-synchronize all 18 product icons and entry icons, plus 17 Rust in-app marks:
+synchronize all 22 product icons and entry icons, plus 21 Rust in-app marks:
 
 - `AppScope/resources/base/media/<product>_icon.png` — 512 px.
 - `entries/<product>/src/main/resources/base/media/app_icon.png` — 512 px.

@@ -17,3 +17,7 @@ GridCraft,造隅表格,Gridrune,Grid,com.richerfu.gridrune,project_configured_no
 Craft Anything,造隅构建,Modune,Module,com.richerfu.modune,project_configured_not_store_verified,integrated
 ArtCraft Studio,造隅灵绘,Visrune,Vision,com.richerfu.visrune,project_configured_not_store_verified,integrated
 ArtCraft Launcher,造隅工坊,Nodune,Node,com.richerfu.nodune,project_configured_not_store_verified,integrated
+LoopCraft,造隅节拍,Beatrune,Beat,com.richerfu.beatrune,project_configured_not_store_verified,integrated
+AniCraft,造隅帧绘,Kineune,Kinetic,com.richerfu.kineune,project_configured_not_store_verified,integrated
+StencilCraft,造隅刻绘,Cutrune,Cut,com.richerfu.cutrune,project_configured_not_store_verified,integrated
+FontCraft,造隅字库,Glyphune,Glyph,com.richerfu.glyphune,project_configured_not_store_verified,integrated

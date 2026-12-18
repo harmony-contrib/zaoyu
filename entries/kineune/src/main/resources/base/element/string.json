@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "Kineune"
+    },
+    {
+      "name": "clipboard_reason",
+      "value": "用于将您选择的图形、文本或图片粘贴到动画舞台。"
+    }
+  ]
+}
