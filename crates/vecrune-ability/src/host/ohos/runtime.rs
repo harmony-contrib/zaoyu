@@ -59,17 +59,17 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     // Subscribe before eframe creates its first surface so the launch Want is retained.
     let events = winit::platform::ohos::events::subscribe();
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
-        egui::ViewportBuilder::default()
-            .with_title("Vecrune")
-            .with_app_id("com.richerfu.vecrune")
-            .with_inner_size([1280.0, 820.0])
-            .with_drag_and_drop(true),
+        egui::ViewportBuilder::default().with_title("Vecrune").with_app_id("com.richerfu.vecrune").with_drag_and_drop(true),
         ICON_PNG,
         "Vecrune",
     );
+    // Lets the startup splash align its motif with the HarmonyOS launch window.
+    zaoyu_ohos_common::splash::track_window(&ability);
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability.clone()),
         persistence_path: Some(directory.join("ui.ron")),
+        // HarmonyOS owns root window size/placement; never replay saved desktop geometry.
+        persist_window: false,
         viewport,
         renderer: eframe::Renderer::Wgpu,
         system_font_fallback: false,

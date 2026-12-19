@@ -49,7 +49,6 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         egui::ViewportBuilder::default()
             .with_title("Framune")
             .with_app_id("com.richerfu.framune")
-            .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([800.0, 500.0])
             .with_drag_and_drop(true),
         ICON,
@@ -59,6 +58,8 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         openharmony_app: Some(ability.clone()),
         viewport,
         persistence_path: Some(directory.join("ui.ron")),
+        // HarmonyOS owns root window size/placement; never replay saved desktop geometry.
+        persist_window: false,
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()

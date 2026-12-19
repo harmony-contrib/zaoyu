@@ -45,7 +45,6 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         egui::ViewportBuilder::default()
             .with_title("Glyphune")
             .with_app_id("com.richerfu.glyphune")
-            .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([800.0, 520.0])
             .with_drag_and_drop(true),
         ICON_PNG,
@@ -55,6 +54,8 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         openharmony_app: Some(ability),
         viewport,
         persistence_path: Some(directory.join("ui.ron")),
+        // HarmonyOS owns root window size/placement; never replay saved desktop geometry.
+        persist_window: false,
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()

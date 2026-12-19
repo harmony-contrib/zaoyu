@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod grant_io;
+pub mod splash;
 pub mod url;
 
 #[cfg(target_env = "ohos")]
@@ -15,5 +16,3 @@ pub mod gpu;
 pub mod grants;
 #[cfg(target_env = "ohos")]
 pub mod icon;
-#[cfg(target_env = "ohos")]
-pub mod splash;
