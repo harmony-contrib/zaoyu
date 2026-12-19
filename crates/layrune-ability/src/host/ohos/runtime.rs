@@ -141,46 +141,84 @@ impl eframe::App for App {
     }
 }
 
+/// Total bytes of system font files copied into the document font database.
+const SYSTEM_FONT_BUDGET: usize = 64 << 20;
+/// Largest single system font file considered (bigger files are skipped, not truncated).
+const SYSTEM_FONT_MAX_FILE: u64 = 24 << 20;
+/// Most system font files copied into the document font database.
+const SYSTEM_FONT_MAX_FILES: usize = 96;
+const HARMONYOS_SANS: &str = "/system/fonts/HarmonyOS_Sans.ttf";
+
 /// The document font database predates craft-font-catalog; populate it from the shared catalogue
-/// here, leaving the engine and desktop discovery unchanged.
-fn load_fonts() -> Result<std::thread::JoinHandle<()>, String> {
+/// on a worker thread, leaving the engine and desktop discovery unchanged. The window opens
+/// immediately; the returned receiver yields once the fonts are in, and `repaint` wakes the UI.
+///
+/// The copy is bounded ([`SYSTEM_FONT_BUDGET`], [`SYSTEM_FONT_MAX_FILE`], [`SYSTEM_FONT_MAX_FILES`])
+/// with HarmonyOS families first, so the scan neither stalls startup nor spikes RSS.
+fn load_fonts(repaint: Arc<OnceLock<egui::Context>>) -> Result<mpsc::Receiver<()>, String> {
     let catalog = craft_font_catalog_layrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
+    let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("layrune-ohos-fonts".into())
         .spawn(move || {
+            let started = std::time::Instant::now();
+            let db = designcraft_fonts::FontDb::global();
             let mut seen = std::collections::HashSet::new();
             let mut total = 0usize;
-            for priority in
-                ["/system/fonts/HarmonyOS_Sans_SC.ttf", "/system/fonts/HarmonyOS_Sans_TC.ttf", "/system/fonts/HarmonyOS_Sans.ttf"]
-            {
-                let path = PathBuf::from(priority);
-                if let Ok(bytes) = std::fs::read(&path)
-                    && bytes.len() <= 40 << 20
-                {
-                    seen.insert(path);
-                    total = total.saturating_add(bytes.len());
-                    designcraft_fonts::FontDb::global().add_font(bytes);
+            // HarmonyOS CJK faces come from the shared process cache (already read for the UI).
+            for font in zaoyu_ohos_common::fonts::load_priority_cjk_bytes() {
+                if let Some(&(_, path)) = zaoyu_ohos_common::fonts::PRIORITY_CJK_FONTS.iter().find(|(name, _)| *name == font.name) {
+                    seen.insert(PathBuf::from(path));
                 }
+                total = total.saturating_add(font.bytes.len());
+                db.add_font(font.bytes.to_vec());
             }
-            for face in catalog.faces().iter() {
-                if seen.len() >= 1024 {
+            let latin = PathBuf::from(HARMONYOS_SANS);
+            if !seen.contains(&latin)
+                && std::fs::metadata(&latin).is_ok_and(|m| m.len() <= SYSTEM_FONT_MAX_FILE)
+                && let Ok(bytes) = std::fs::read(&latin)
+                && total.saturating_add(bytes.len()) <= SYSTEM_FONT_BUDGET
+            {
+                total = total.saturating_add(bytes.len());
+                db.add_font(bytes);
+                seen.insert(latin);
+            }
+            let faces = catalog.faces();
+            let mut ordered: Vec<_> = faces.iter().filter(|face| face.path.is_some()).collect();
+            // HarmonyOS families first, then smaller files, so the budget covers the most families.
+            ordered.sort_by_key(|face| {
+                let harmony =
+                    face.path.as_deref().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy().starts_with("HarmonyOS"));
+                (!harmony, face.file_bytes.unwrap_or(u64::MAX))
+            });
+            for face in ordered {
+                if seen.len() >= SYSTEM_FONT_MAX_FILES || total >= SYSTEM_FONT_BUDGET {
                     break;
                 }
                 let Some(path) = &face.path else { continue };
-                if !seen.insert(path.clone()) || std::fs::metadata(path).map_or(true, |m| m.len() > 40 << 20) {
+                let Some(size) = face.file_bytes.or_else(|| std::fs::metadata(path).ok().map(|m| m.len())) else { continue };
+                let fits = usize::try_from(size).is_ok_and(|size| total.saturating_add(size) <= SYSTEM_FONT_BUDGET);
+                if size > SYSTEM_FONT_MAX_FILE || !fits || !seen.insert(path.clone()) {
                     continue;
                 }
                 let Ok(data) = catalog.load(face) else { continue };
-                if data.bytes.len() > 40 << 20 || total.saturating_add(data.bytes.len()) > 256 << 20 {
+                if total.saturating_add(data.bytes.len()) > SYSTEM_FONT_BUDGET {
                     continue;
                 }
                 total = total.saturating_add(data.bytes.len());
-                designcraft_fonts::FontDb::global().add_font(data.bytes.to_vec());
+                db.add_font(data.bytes.to_vec());
+            }
+            log::info!("Loaded {} system font file(s), {} MiB, in {:?}", seen.len(), total >> 20, started.elapsed());
+            if tx.send(()).is_ok()
+                && let Some(ctx) = repaint.get()
+            {
+                ctx.request_repaint();
             }
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(rx)
 }
 
 pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
@@ -198,18 +236,22 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             Err(error) => log::warn!("No log file: {error}"),
         }
     }
-    let fonts = load_fonts()?;
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
+    let repaint: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
+    let fonts = load_fonts(Arc::clone(&repaint))?;
     let grants = Arc::new(files::Grants::new(directory.clone()));
     let startup_grants = grants.clone();
+    let grants_repaint = Arc::clone(&repaint);
     let (ready_tx, ready) = mpsc::channel();
     std::thread::Builder::new()
         .name("layrune-grants".into())
         .spawn(move || {
             startup_grants.restore();
-            if fonts.join().is_err() {
-                log::error!("System font loading stopped; bundled document fonts remain available");
+            if ready_tx.send(()).is_ok()
+                && let Some(ctx) = grants_repaint.get()
+            {
+                ctx.request_repaint();
             }
-            let _ = ready_tx.send(());
         })
         .map_err(|e| e.to_string())?;
     let events = winit::platform::ohos::events::subscribe();
@@ -240,6 +282,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let _ = repaint.set(cc.egui_ctx.clone());
             let ctx = cc.egui_ctx.clone();
             let (paste_tx, pastes) = mpsc::channel();
             let clipboard_app = ability.clone();
@@ -278,7 +321,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             session.recovery_dir = Some(designcraft_engine::recovery::run_dir(&directory.join("Recovery")).map_err(std::io::Error::other)?);
             let mut app = DesignApp::new(session, services);
             app.install_framework(&cc.egui_ctx);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             let preferences = preferences::Preferences::load(&directory, &mut app);
             #[cfg(feature = "ohos-control")]
             {
@@ -289,17 +332,45 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 app = app.with_control(receiver);
                 designcraft_engine::atomic::write_atomic(&directory.join("control.json"), br#"{"port":7878}"#).map_err(std::io::Error::other)?;
             }
-            Ok(Box::new(StartupApp { ready, app: Some(App { app, grants, events, pastes, preferences }), restored: false }))
+            Ok(Box::new(StartupApp {
+                ready,
+                fonts: Some(fonts),
+                app: Some(App { app, grants, events, pastes, preferences }),
+                restored: false,
+                recovered: false,
+            }))
         }),
     )
     .map_err(|e| e.to_string())
 }
 
 /// Restore grants before opening recovery/recent documents without blocking the first frame.
+///
+/// Only the (short) grant restore keeps the splash up. Recovered documents open once the system
+/// fonts are in the document font database too, so their text lays out with the right faces; the
+/// editor is interactive meanwhile.
 struct StartupApp {
     ready: mpsc::Receiver<()>,
+    fonts: Option<mpsc::Receiver<()>>,
     app: Option<App>,
     restored: bool,
+    recovered: bool,
+}
+
+impl StartupApp {
+    /// Whether the background system font load finished (or stopped). Never blocks.
+    fn fonts_ready(&mut self) -> bool {
+        let Some(fonts) = &self.fonts else { return true };
+        match fonts.try_recv() {
+            Ok(()) => {}
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                log::error!("System font loading stopped; bundled document fonts remain available");
+            }
+        }
+        self.fonts = None;
+        true
+    }
 }
 
 impl eframe::App for StartupApp {
@@ -312,14 +383,7 @@ impl eframe::App for StartupApp {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.restored {
             match self.ready.try_recv() {
-                Ok(()) => {
-                    self.restored = true;
-                    if let Some(app) = &mut self.app
-                        && let Err(error) = app.app.run("file.recovery.open", serde_json::json!({}))
-                    {
-                        app.app.status(error);
-                    }
-                }
+                Ok(()) => self.restored = true,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.restored = true;
                     if let Some(app) = &mut self.app {
@@ -330,6 +394,14 @@ impl eframe::App for StartupApp {
                     ctx.request_repaint_after(std::time::Duration::from_millis(50));
                     return;
                 }
+            }
+        }
+        if !self.recovered && self.fonts_ready() {
+            self.recovered = true;
+            if let Some(app) = &mut self.app
+                && let Err(error) = app.app.run("file.recovery.open", serde_json::json!({}))
+            {
+                app.app.status(error);
             }
         }
         if let Some(app) = &mut self.app {

@@ -94,7 +94,13 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
     }
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    grants.restore();
+    {
+        let bg_grants = Arc::clone(&grants);
+        if let Err(error) = std::thread::Builder::new().name("gridrune-grants".into()).spawn(move || bg_grants.restore()) {
+            log::warn!("Could not start background grant restore; restoring inline: {error}");
+            grants.restore();
+        }
+    }
     let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     // Subscribe before surface creation so launch Wants reach the first frame.
     let events = winit::platform::ohos::events::subscribe();
@@ -117,6 +123,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Gridrune",
@@ -124,25 +131,57 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             gridcraft_ui_egui::framework::install_embedded(&cc.egui_ctx, "com.richerfu.gridrune")?;
-            let services = services::build(&ability, &grants, &cc.egui_ctx);
+            let (services, clipboard) = services::build(&ability, &grants, &cc.egui_ctx);
             let mut sheet = SheetApp::new(gridcraft_engine::Session::new(), services);
             load_prefs(&mut sheet, &directory, &system_cfg);
             sheet.backstage = Some(gridcraft_ui_egui::backstage::Backstage::new(gridcraft_ui_egui::backstage::Page::Home));
             gridcraft_ui_egui::fonts::start_scan();
             SheetApp::setup_context_for_language(&cc.egui_ctx, sheet.ui.dark, sheet.ui.language);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             log::info!("Gridrune OpenHarmony workbench ready");
-            Ok(Box::new(App { sheet, directory, events, grants }))
+            Ok(Box::new(App { sheet, clipboard, directory, events, grants, pending_paste: None }))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Copy)]
+enum PendingPaste {
+    Paste,
+    FromClipboard,
+}
+
 struct App {
     sheet: SheetApp,
+    clipboard: clipboard::Clipboard,
     directory: PathBuf,
     events: std::sync::mpsc::Receiver<PlatformEvent>,
     grants: Arc<files::Grants>,
+    pending_paste: Option<PendingPaste>,
+}
+
+impl App {
+    fn after_pass(&mut self, had_internal_clipboard: bool, journal_len_before: usize) {
+        let (called_text, called_image) = self.clipboard.take_called();
+        if !called_text && !called_image {
+            return;
+        }
+        // `paste_from_clipboard` checks `paste_text` and then `paste_image`; `data.fromClipboard`
+        // checks `paste_text` only. Do not replay if Frame 1 already pasted GridCraft's own
+        // clipboard via `edit.paste`.
+        if called_text && called_image {
+            let pasted_internal = had_internal_clipboard
+                && self.sheet.session.journal.len() > journal_len_before
+                && self.sheet.session.journal.last().is_some_and(|(cmd, _)| cmd == "edit.paste");
+            if !pasted_internal {
+                self.pending_paste = Some(PendingPaste::Paste);
+                self.clipboard.request();
+            }
+        } else if called_text {
+            self.pending_paste = Some(PendingPaste::FromClipboard);
+            self.clipboard.request();
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -155,11 +194,37 @@ impl eframe::App for App {
                 files::open_uri(Arc::clone(&self.grants), uri, Arc::clone(inbox), ctx.clone());
             }
         }
+        // Seamless paste replay contract: keyboard Cmd/Ctrl+V delivers `Event::Paste` /
+        // `Event::PasteImage` directly (never replayed). Ribbon/menu Paste calls
+        // `paste_from_clipboard` (text + html + image), and Data › From Clipboard calls
+        // `paste_text` only. When the single background read finishes, replay the matching entry
+        // point with the snapshot held in `replay` so all hooks observe it without re-requesting.
+        if let Some(snapshot) = self.clipboard.take_arrived() {
+            if let Some(pending) = self.pending_paste.take() {
+                self.clipboard.begin_replay(snapshot);
+                match pending {
+                    PendingPaste::Paste => self.sheet.paste_from_clipboard(),
+                    PendingPaste::FromClipboard => self.sheet.open_dialog("fromClipboard", serde_json::json!({})),
+                }
+                self.clipboard.end_replay();
+            }
+        } else if self.pending_paste.is_some() && !self.clipboard.is_reading() {
+            self.pending_paste = None;
+        }
+        let had_internal = self.sheet.session.clipboard.is_some();
+        let journal_len = self.sheet.session.journal.len();
         self.sheet.logic(ctx);
+        self.after_pass(had_internal, journal_len);
         self.sheet.close_path(ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.clipboard.end_replay();
+        let event_paste = input.events.iter().any(|event| matches!(event, egui::Event::Paste(_)));
+        self.clipboard.set_event_paste(event_paste);
+        if input.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut)) {
+            self.clipboard.invalidate();
+        }
         self.sheet.raw_input_hook(ctx, input);
         self.sheet.before_input(ctx);
         for file in std::mem::take(&mut input.dropped_files) {
@@ -173,7 +238,11 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         gridcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
+        let had_internal = self.sheet.session.clipboard.is_some();
+        let journal_len = self.sheet.session.journal.len();
         self.sheet.ui(ui);
+        self.after_pass(had_internal, journal_len);
+        self.clipboard.set_event_paste(false);
     }
 
     fn on_exit(&mut self) {

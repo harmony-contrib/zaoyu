@@ -27,7 +27,7 @@ impl Grants {
         Self { directory, uris: Mutex::new(BTreeMap::new()) }
     }
 
-    /// Restore on a worker before any editor code reads its recent paths.
+    /// Restore on a background worker so startup never blocks the UI thread.
     pub(super) fn restore(self: &Arc<Self>) -> Result<(), String> {
         let grants = Arc::clone(self);
         std::thread::Builder::new()
@@ -48,9 +48,8 @@ impl Grants {
                     }
                 }
             })
-            .map_err(|error| error.to_string())?
-            .join()
-            .map_err(|_| "The file permission worker stopped".to_owned())
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }
 
     fn persist(&self, uris: &[String], writable: bool) -> Result<Vec<PathBuf>, String> {

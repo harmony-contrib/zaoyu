@@ -3,7 +3,7 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{Arc, OnceLock, mpsc},
 };
 use texturecraft_ui_egui::{FileDialogKind, Services};
 use winit::platform::ohos::events::PlatformEvent;
@@ -30,17 +30,20 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
     let url_ability = ability.clone();
     let events = winit::platform::ohos::events::subscribe();
 
-    let session = texturecraft_engine::sample_session(256, 64)
-        .or_else(|_| {
-            texturecraft_engine::Session::new_project(
-                "Untitled",
-                texturecraft_engine::geom::primitives::material_ball(),
-                "builtin:material_ball",
-                None,
-                256,
-            )
-        })
-        .map_err(|error| format!("Cannot create Texune initial session: {error}"))?;
+    // Upstream `theme::install` (run inside `TextureCraftApp::new`) already appends the HarmonyOS
+    // CJK fonts from its own process cache; warm that cache now so the creator does not read
+    // `/system/fonts` on the ArkTS UI thread, and skip the duplicate zaoyu-ohos-common copy.
+    if let Err(error) = std::thread::Builder::new().name("texune-fonts".into()).spawn(|| {
+        let _ = texturecraft_ui_egui::theme::font_definitions();
+    }) {
+        log::warn!("Could not start background font preload: {error}");
+    }
+
+    // The baked sample project takes seconds of CPU: open the window on the cheap closed
+    // placeholder and switch to the sample when the worker delivers it.
+    let session = texturecraft_engine::Session::closed().map_err(|error| format!("Cannot create Texune initial session: {error}"))?;
+    let repaint: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
+    let sample = spawn_sample_session(Arc::clone(&repaint));
 
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
         egui::ViewportBuilder::default()
@@ -92,9 +95,9 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
                 })),
                 open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
             };
+            let _ = repaint.set(cc.egui_ctx.clone());
             let mut app = texturecraft_ui_egui::TextureCraftApp::new(cc, session);
             app.services = services;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             if app.ui.prefs.language.is_empty()
                 && let Some(lang) = system_cfg.language
             {
@@ -102,10 +105,45 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
             }
             app.ui.windows.start = app.ui.prefs.start_window;
             log::info!("Texune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, grants, events }))
+            Ok(Box::new(App { app, grants, events, sample }))
         }),
     )
     .map_err(|error| format!("Texune event loop failed: {error}"))
+}
+
+type SampleSession = Result<texturecraft_engine::Session, String>;
+
+/// Bake the sample project on a worker thread. The result is polled with `try_recv` from
+/// [`App::logic`]; `repaint` wakes the UI once the creator has published its context.
+fn spawn_sample_session(repaint: Arc<OnceLock<egui::Context>>) -> Option<mpsc::Receiver<SampleSession>> {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("texune-sample".into()).spawn(move || {
+        let started = std::time::Instant::now();
+        let session = texturecraft_engine::sample_session(256, 64)
+            .or_else(|_| {
+                texturecraft_engine::Session::new_project(
+                    "Untitled",
+                    texturecraft_engine::geom::primitives::material_ball(),
+                    "builtin:material_ball",
+                    None,
+                    256,
+                )
+            })
+            .map_err(|error| error.to_string());
+        log::info!("Texune sample project prepared in {:?}", started.elapsed());
+        if tx.send(session).is_ok()
+            && let Some(ctx) = repaint.get()
+        {
+            ctx.request_repaint();
+        }
+    });
+    match spawned {
+        Ok(_) => Some(rx),
+        Err(error) => {
+            log::warn!("Could not start the sample project worker; starting without a project: {error}");
+            None
+        }
+    }
 }
 
 fn install_logger() {
@@ -133,6 +171,25 @@ struct App {
     app: texturecraft_ui_egui::TextureCraftApp,
     grants: Arc<Grants>,
     events: mpsc::Receiver<PlatformEvent>,
+    sample: Option<mpsc::Receiver<SampleSession>>,
+}
+
+impl App {
+    /// Adopt the background sample project unless the user already opened or created one.
+    fn poll_sample(&mut self) {
+        let Some(rx) = self.sample.as_ref() else { return };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("the sample project worker stopped".to_owned()),
+        };
+        self.sample = None;
+        match result {
+            Ok(session) if !self.app.session.project_open => self.app.session.switch_to(session),
+            Ok(_) => log::info!("A project is already open; discarding the background sample project"),
+            Err(error) => log::warn!("Cannot create Texune sample project: {error}"),
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -141,6 +198,7 @@ impl eframe::App for App {
             self.app.ui.windows.start = false;
             texturecraft_ui_egui::windows::open_path(&mut self.app, &path.to_string_lossy());
         }
+        self.poll_sample();
         self.app.logic(ctx, frame);
     }
 

@@ -17,15 +17,20 @@ const SAVE_FOLDER_MODE: u32 = 1 | 2;
 const GRANTS_FILE: &str = "file-grants.json";
 
 /// Persistent URI grant store backed by `<app_dir>/file-grants.json`.
+///
+/// The JSON file is written (with `fsync`) by a dedicated background writer that coalesces bursts
+/// of changes, so neither the ArkTS UI thread nor the shared `winit` bridge executor ever waits on
+/// disk.
 pub struct Grants {
     directory: PathBuf,
     uris: Mutex<BTreeMap<String, u32>>,
     writable: Mutex<Vec<PathBuf>>,
+    saver: Mutex<Option<mpsc::Sender<BTreeMap<String, u32>>>>,
 }
 
 impl Grants {
     pub fn new(directory: PathBuf) -> Self {
-        Self { writable: Mutex::new(vec![directory.clone()]), directory, uris: Mutex::new(BTreeMap::new()) }
+        Self { writable: Mutex::new(vec![directory.clone()]), directory, uris: Mutex::new(BTreeMap::new()), saver: Mutex::new(None) }
     }
 
     pub fn directory(&self) -> &Path {
@@ -45,6 +50,7 @@ impl Grants {
     }
 
     /// Reactivate saved grants on a named background worker so startup never blocks the UI thread.
+    /// The returned receiver yields `()` once the restore finished; poll it with `try_recv`.
     pub fn restore_async(self: &Arc<Self>, thread_name: &str) -> Result<mpsc::Receiver<()>, String> {
         let (tx, rx) = mpsc::channel();
         let grants = Arc::clone(self);
@@ -56,6 +62,61 @@ impl Grants {
             })
             .map_err(|error| error.to_string())?;
         Ok(rx)
+    }
+
+    /// Fire-and-forget [`restore_async`](Self::restore_async) for hosts that do not need the
+    /// completion signal. Falls back to an inline restore only if no thread can be started.
+    pub fn restore_in_background(self: &Arc<Self>, thread_name: &str) {
+        if let Err(error) = self.restore_async(thread_name) {
+            log::warn!("Could not start background grant restore; restoring inline: {error}");
+            self.restore();
+        }
+    }
+
+    /// Queue the current grant map for the background writer (coalesced, atomic, fsync'd).
+    fn save_in_background(&self) {
+        let snapshot = self.uris.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut saver = self.saver.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(tx) = saver.as_ref() {
+            match tx.send(snapshot) {
+                Ok(()) => {}
+                Err(mpsc::SendError(snapshot)) => {
+                    *saver = None;
+                    self.spawn_saver(&mut saver, snapshot);
+                }
+            }
+        } else {
+            self.spawn_saver(&mut saver, snapshot);
+        }
+    }
+
+    fn spawn_saver(&self, slot: &mut Option<mpsc::Sender<BTreeMap<String, u32>>>, first: BTreeMap<String, u32>) {
+        let (tx, rx) = mpsc::channel::<BTreeMap<String, u32>>();
+        let path = self.directory.join(GRANTS_FILE);
+        let spawned = std::thread::Builder::new().name("zaoyu-grants-save".into()).spawn(move || {
+            // Exits when the owning `Grants` (and thus the sender) is dropped.
+            while let Ok(mut latest) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() {
+                    latest = newer;
+                }
+                if let Err(error) = save_grant_uris(&path, &latest) {
+                    log::warn!("Could not save file grants: {error}");
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => {
+                if tx.send(first).is_ok() {
+                    *slot = Some(tx);
+                }
+            }
+            Err(error) => {
+                log::warn!("Could not start the grant writer; saving inline: {error}");
+                if let Err(error) = save_grant_uris(&self.directory.join(GRANTS_FILE), &first) {
+                    log::warn!("Could not save file grants: {error}");
+                }
+            }
+        }
     }
 
     fn track(&self, uri: &str, mode: u32) {
@@ -71,6 +132,8 @@ impl Grants {
     }
 
     /// Persist and resolve user-picked URIs. Returns early when `uris` is empty without rewriting disk state.
+    /// The grant file itself is written by the background writer; only the native permission
+    /// persistence runs on the caller.
     pub fn persist(&self, uris: &[String], write: bool) -> Result<Vec<PathBuf>, String> {
         if uris.is_empty() {
             return Ok(Vec::new());
@@ -87,8 +150,9 @@ impl Grants {
         for uri in &individual {
             self.track(uri, mode);
         }
-        let guard = self.uris.lock().unwrap_or_else(PoisonError::into_inner);
-        save_grant_uris(&self.directory.join(GRANTS_FILE), &guard)?;
+        if !individual.is_empty() {
+            self.save_in_background();
+        }
         Ok(paths)
     }
 

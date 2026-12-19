@@ -132,6 +132,8 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    // Upstream `CraftApp::setup_context` runs `theme::install_fonts`, which loads HarmonyOS CJK
+    // fonts into Proportional/Monospace/medium/semibold; skip the duplicate zaoyu-ohos-common copy.
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Modune",
@@ -139,7 +141,6 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             craft_anything_ui_egui::CraftApp::setup_context(&cc.egui_ctx);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let mut app = craft_anything_ui_egui::CraftApp::new(engine, hub).with_services(Services {
                 file_dialog: Some(file_dialog_service(dialog_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 open_url: Some(Box::new(move |url| {

@@ -27,30 +27,27 @@ impl Grants {
         Self { directory, uris: Mutex::new(BTreeMap::new()) }
     }
 
-    /// Restore on a worker before any editor code reads its recent paths.
-    pub(super) fn restore(self: &Arc<Self>) -> Result<(), String> {
+    /// Restore saved grants on a worker thread without blocking startup.
+    pub(super) fn restore_in_background(self: &Arc<Self>) {
         let grants = Arc::clone(self);
-        std::thread::Builder::new()
-            .name("file-grants".into())
-            .spawn(move || {
-                let Ok(bytes) = read_bounded(&grants.directory.join("file-grants.json"), 1024 * 1024) else { return };
-                let Ok(saved) = serde_json::from_slice::<BTreeMap<String, u32>>(&bytes) else { return };
-                for (uri, mode) in saved.into_iter().take(4096) {
-                    if uri.len() > 16 * 1024 || !matches!(mode, 1 | 3) {
-                        continue;
-                    }
-                    let policy = permissions::PolicyInfo { uri: uri.clone(), operation_mode: mode };
-                    match permissions::activate_permission(&[policy]) {
-                        Ok(()) => {
-                            grants.uris.lock().unwrap_or_else(PoisonError::into_inner).insert(uri, mode);
-                        }
-                        _ => log::warn!("A saved file grant is unavailable; select the file again"),
-                    }
+        if let Err(error) = std::thread::Builder::new().name("lutrune-grants".into()).spawn(move || {
+            let Ok(bytes) = read_bounded(&grants.directory.join("file-grants.json"), 1024 * 1024) else { return };
+            let Ok(saved) = serde_json::from_slice::<BTreeMap<String, u32>>(&bytes) else { return };
+            for (uri, mode) in saved.into_iter().take(4096) {
+                if uri.len() > 16 * 1024 || !matches!(mode, 1 | 3) {
+                    continue;
                 }
-            })
-            .map_err(|error| error.to_string())?
-            .join()
-            .map_err(|_| "The file permission worker stopped".to_owned())
+                let policy = permissions::PolicyInfo { uri: uri.clone(), operation_mode: mode };
+                match permissions::activate_permission(&[policy]) {
+                    Ok(()) => {
+                        grants.uris.lock().unwrap_or_else(PoisonError::into_inner).insert(uri, mode);
+                    }
+                    _ => log::warn!("A saved file grant is unavailable; select the file again"),
+                }
+            }
+        }) {
+            log::warn!("Could not start background grant restore: {error}");
+        }
     }
 
     fn persist(&self, uris: &[String], writable: bool) -> Result<Vec<PathBuf>, String> {

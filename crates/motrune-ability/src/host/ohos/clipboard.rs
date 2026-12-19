@@ -1,11 +1,10 @@
-//! The pasteboard bridge shares the native plugins used by PhotoCraft and PdfCraft.
+//! Non-blocking OpenHarmony pasteboard bridge for EffectCraft's synchronous `clipboard_text` hook.
 
-use openharmony_ability::OpenHarmonyApp;
+use zaoyu_ohos_common::clipboard::AsyncClipboard;
 
-pub fn text_service(ability: OpenHarmonyApp) -> Box<dyn Fn() -> Option<String>> {
-    Box::new(move || {
-        // This existing Motrune hook is synchronous. Rust runs on the native
-        // Ability thread; the permission dialog is handled on ArkTS's UI thread.
-        zaoyu_ohos_common::clipboard::read_text_blocking(&ability)
-    })
+/// Synchronous hook adapter backed by [`AsyncClipboard`]. On a cache miss it starts one
+/// deduplicated background read and returns `None` immediately; `runtime.rs` handles arrival by
+/// delivering `Event::Paste` to text fields or invoking `edit.pasteSvg` for SVG markup.
+pub fn text_service(clipboard: AsyncClipboard) -> Box<dyn Fn() -> Option<String>> {
+    Box::new(move || clipboard.text())
 }

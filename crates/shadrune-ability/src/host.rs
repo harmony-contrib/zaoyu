@@ -50,6 +50,8 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    // Upstream `MaterialCraftApp::new` runs `theme::install`, which loads HarmonyOS CJK fonts into
+    // Proportional/Monospace/signature/SEMIBOLD; skip the duplicate zaoyu-ohos-common copy.
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Shadrune",
@@ -83,7 +85,6 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
             };
             let mut app = materialcraft_ui_egui::MaterialCraftApp::new(cc, session);
             app.services = services;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             if app.ui.prefs.language.is_empty()
                 && let Some(lang) = system_cfg.language
             {

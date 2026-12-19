@@ -1,91 +1,158 @@
 //! Native HarmonyOS pasteboard backend for Glyphune (`fontcraft::craft::platform::clipboard`).
+//!
+//! `openharmony-ability` runs the editor on the ArkTS main thread, which also answers every
+//! pasteboard and permission bridge call, so nothing here waits for a read on that thread.
 
 use fontcraft::craft::platform::clipboard::{ClipboardBackend, ClipboardError, ClipboardImage, Flavor, RGBA8};
 use openharmony_ability::OpenHarmonyApp;
-use std::sync::{
-    Arc, Mutex, PoisonError,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use winit::platform::ohos::{
-    plugins::{
-        clipboard::{ClipboardClient, ClipboardMimeContent},
-        permission::PermissionExt as _,
-    },
-    task::CommandQueue,
+    plugins::clipboard::{ClipboardClient, ClipboardMimeContent},
+    task::{self, CommandQueue},
 };
+use zaoyu_ohos_common::clipboard::{self as common, AsyncClipboard};
+
+/// How long the cached native change counter is trusted before refreshing it in the background.
+const REVISION_TTL: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct NativeRevisionState {
+    checked_at: Option<Instant>,
+    value: Option<u32>,
+}
+
+struct NativeRevision {
+    ability: OpenHarmonyApp,
+    state: Mutex<NativeRevisionState>,
+    refreshing: AtomicBool,
+}
+
+impl NativeRevision {
+    fn new(ability: OpenHarmonyApp) -> Self {
+        Self { ability, state: Mutex::new(NativeRevisionState::default()), refreshing: AtomicBool::new(false) }
+    }
+
+    fn cached_and_refresh(self: &Arc<Self>) -> Option<u32> {
+        let (value, stale) = {
+            let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            (state.value, state.checked_at.is_none_or(|at| at.elapsed() >= REVISION_TTL))
+        };
+        if stale && !self.refreshing.swap(true, Ordering::AcqRel) {
+            let this = Arc::clone(self);
+            task::spawn(async move {
+                let rev = common::revision(&this.ability);
+                {
+                    let mut state = this.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    state.value = rev;
+                    state.checked_at = Some(Instant::now());
+                }
+                this.refreshing.store(false, Ordering::Release);
+            });
+        }
+        value
+    }
+
+    fn set(&self, value: Option<u32>) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.value = value;
+        state.checked_at = value.map(|_| Instant::now());
+    }
+}
 
 pub(super) struct OhosClipboard {
-    ability: OpenHarmonyApp,
+    clip: AsyncClipboard,
     commands: Arc<CommandQueue>,
     revision: Arc<Mutex<Option<u32>>>,
+    native_revision: Arc<NativeRevision>,
     pending: Arc<AtomicUsize>,
 }
 
 impl OhosClipboard {
-    pub(super) fn new(ability: OpenHarmonyApp) -> Self {
-        Self { ability, commands: Arc::default(), revision: Arc::default(), pending: Arc::default() }
+    pub(super) fn new(ability: OpenHarmonyApp, ctx: egui::Context) -> Self {
+        let clip = AsyncClipboard::new(ability.clone()).with_repaint(ctx);
+        let native_revision = Arc::new(NativeRevision::new(ability));
+        Self { clip, commands: Arc::default(), revision: Arc::default(), native_revision, pending: Arc::default() }
     }
-}
 
-fn revision(ability: &OpenHarmonyApp) -> Option<u32> {
-    ClipboardClient::new(ability).ok()?.revision().ok()
-}
-
-fn read_mime(ability: &OpenHarmonyApp, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
-    let response = pollster::block_on(async {
-        ability.request_permission("ohos.permission.READ_PASTEBOARD").await.map_err(|e| e.to_string())?;
-        let client = ClipboardClient::new(ability).map_err(|e| e.to_string())?;
-        let requested = mimes.iter().map(|mime| (*mime).to_owned()).collect();
-        client.read_mime(requested, false).await.map_err(|e| e.to_string())
-    })
-    .map_err(ClipboardError::Other)?;
-    for &mime in mimes {
-        if let Some(content) =
-            response.contents.iter().find(|item| item.mime == mime || (mime == "image/*" && item.mime.starts_with("image/")))
-        {
-            if content.data.len() as u64 > limit {
-                return Err(ClipboardError::TooLarge { limit });
-            }
-            return Ok(Some(Flavor::new(mime.to_owned(), content.data.clone())));
+    fn read_cached(&mut self, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
+        if let Some(error) = self.clip.take_error() {
+            log::warn!("OHOS pasteboard read failed: {error}");
         }
+        let Some(content) = self.clip.mime(mimes) else {
+            return Ok(None);
+        };
+        if content.data.len() as u64 > limit {
+            return Err(ClipboardError::TooLarge { limit });
+        }
+        if !mimes.iter().any(|wanted| common::mime_matches(&content.mime, wanted)) {
+            return Ok(None);
+        }
+        Ok(Some(Flavor::new(content.mime, content.data)))
     }
-    Ok(None)
 }
 
 impl ClipboardBackend for OhosClipboard {
     fn write(&mut self, flavors: &[Flavor]) -> Result<usize, ClipboardError> {
-        let contents = flavors.iter().map(|f| ClipboardMimeContent { mime: f.mime.to_string(), data: f.data.clone() }).collect();
-        let (ability, revision_slot, pending) = (self.ability.clone(), Arc::clone(&self.revision), Arc::clone(&self.pending));
-        pending.fetch_add(1, Ordering::SeqCst);
+        // Best first, within the pasteboard's 16 MiB budget.
+        let (mut contents, mut total, mut first) = (Vec::new(), 0usize, None);
+        for (at, flavor) in flavors.iter().enumerate() {
+            if total.saturating_add(flavor.data.len()) > common::MAX_CLIPBOARD_BYTES {
+                continue;
+            }
+            total += flavor.data.len();
+            first.get_or_insert(at);
+            contents.push(ClipboardMimeContent { mime: flavor.mime.to_string(), data: flavor.data.clone() });
+        }
+        if !flavors.is_empty() && contents.is_empty() {
+            return Err(ClipboardError::TooLarge { limit: common::MAX_CLIPBOARD_BYTES as u64 });
+        }
+        self.clip.invalidate();
+        self.native_revision.set(None);
         *self.revision.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let (ability, revision_slot, native_rev, pending) =
+            (self.clip.ability().clone(), Arc::clone(&self.revision), Arc::clone(&self.native_revision), Arc::clone(&self.pending));
+        pending.fetch_add(1, Ordering::SeqCst);
         self.commands.push(async move {
             let result = async { ClipboardClient::new(&ability)?.write_mime(contents).await }.await;
             match result {
-                Ok(()) => *revision_slot.lock().unwrap_or_else(PoisonError::into_inner) = revision(&ability),
+                Ok(()) => {
+                    let rev = common::revision(&ability);
+                    native_rev.set(rev);
+                    *revision_slot.lock().unwrap_or_else(PoisonError::into_inner) = rev;
+                }
                 Err(error) => log::warn!("OHOS pasteboard write failed: {error}"),
             }
             pending.fetch_sub(1, Ordering::SeqCst);
         });
-        Ok(0)
+        Ok(first.unwrap_or(0))
     }
 
     fn owns(&mut self) -> Option<bool> {
-        Some(
-            self.pending.load(Ordering::SeqCst) > 0
-                || self.revision.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|ours| Some(ours) == revision(&self.ability)),
-        )
+        if self.pending.load(Ordering::SeqCst) > 0 {
+            return Some(true);
+        }
+        // Copy the value out: never hold the mutex across any other call.
+        let ours = *self.revision.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(ours) = ours else { return Some(false) };
+        Some(self.native_revision.cached_and_refresh() == Some(ours))
     }
 
     fn read(&mut self, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
-        read_mime(&self.ability, mimes, limit)
+        self.read_cached(mimes, limit)
     }
 
     fn read_image(&mut self, limit: u64) -> Result<Option<ClipboardImage>, ClipboardError> {
-        Ok(read_mime(&self.ability, &[RGBA8], limit)?.and_then(|flavor| flavor.rgba8_image()))
+        Ok(self.read_cached(&[RGBA8], limit)?.and_then(|flavor| flavor.rgba8_image()))
     }
 
     fn read_files(&mut self, limit: usize) -> Result<Option<Vec<std::path::PathBuf>>, ClipboardError> {
-        let Some(uris) = read_mime(&self.ability, &["text/uri-list"], 4 << 20)? else { return Ok(None) };
+        let Some(uris) = self.read_cached(&["text/uri-list"], 4 << 20)? else { return Ok(None) };
         let text = std::str::from_utf8(&uris.data).map_err(|e| ClipboardError::Other(e.to_string()))?;
         let paths: Vec<_> =
             text.lines().filter_map(|uri| winit::platform::ohos::drag_drop::file_path(uri.trim())).take(limit.saturating_add(1)).collect();
@@ -96,16 +163,10 @@ impl ClipboardBackend for OhosClipboard {
     }
 
     fn has(&mut self, mimes: &[&str]) -> bool {
-        pollster::block_on(async {
-            let client = ClipboardClient::new(&self.ability).ok()?;
-            let response = client.read_mime(Vec::new(), true).await.ok()?;
-            Some(
-                response
-                    .available
-                    .iter()
-                    .any(|available| mimes.iter().any(|mime| available == mime || *mime == "image/*" && available.starts_with("image/"))),
-            )
-        })
-        .unwrap_or(false)
+        self.clip.has(mimes)
+    }
+
+    fn take_arrived(&mut self) -> bool {
+        self.clip.take_arrived()
     }
 }

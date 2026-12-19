@@ -32,7 +32,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         .ok_or("Ability did not provide an application data directory")?;
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    grants.restore()?;
+    grants.restore_in_background();
 
     let catalog = craft_font_catalog_lutrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
@@ -59,6 +59,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
 
     eframe::run_native(
@@ -72,7 +73,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             app.hooks.branding = Some(BRANDING);
             load_prefs(&mut app, &directory, system_lang.as_deref());
             app.try_install_framework(&cc.egui_ctx)?;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             if let Some(error) = library_error {
                 let message = format!("Could not open the Lutrune library: {error}");
                 log::error!("{message}");
@@ -180,7 +181,8 @@ impl eframe::App for App {
         if let Err(error) = self.app.session.close_library() {
             log::error!("Could not save the Lutrune library: {error}");
         }
-        if !self.app.shutdown(Duration::from_secs(5)) {
+        // Keep the host render/GPU idle wait tightly bounded on exit (upstream also caps driver warm-up wait).
+        if !self.app.shutdown(Duration::from_secs(2)) {
             log::warn!("Lutrune background work did not finish before shutdown");
         }
     }

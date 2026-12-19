@@ -133,6 +133,8 @@ fn dialog_filters(filters: &[(String, Vec<String>)]) -> Vec<FileDialogFilter> {
     out
 }
 
+/// Worker-thread only: invoked solely from PdfCraft's `pdfcraft-picker` thread
+/// (`pdfcraft/crates/ui-egui/src/ohos/files.rs`), never from the UI thread.
 pub fn handle_dialog(grants: &Arc<Grants>, ability: &OpenHarmonyApp, req: OhosDialogRequest) -> Vec<PathBuf> {
     let (tx, rx) = std::sync::mpsc::channel();
     let app = ability.clone();

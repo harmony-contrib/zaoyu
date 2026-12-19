@@ -43,6 +43,8 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     !(listed.iter().any(|n| n == x) && listed.iter().any(|n| n == y))
 }
 
+/// Park the current thread until `future` resolves. Only for worker threads (the save job worker):
+/// it must never run on the ArkTS UI thread, which drives the dialog the future waits for.
 pub(crate) fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
     struct Unpark(std::thread::Thread);
     impl std::task::Wake for Unpark {
@@ -82,6 +84,9 @@ fn save_through(
     Ok(r.warnings)
 }
 
+/// `SaveFileFn` runs on PhotoCraft's save-job worker (`app.background_jobs` is set in the runtime,
+/// so `write_document` always goes through `jobs_ui::start_save`); waiting there for the folder
+/// grant dialog keeps the UI thread free.
 fn save_file_service(ability: OpenHarmonyApp, grants: Arc<super::files::Grants>) -> photocraft_ui_egui::SaveFileFn {
     Arc::new(move |doc, path, settings, ctl| {
         let target = Path::new(path);

@@ -4,10 +4,35 @@ use super::{display, files, logging, services};
 use openharmony_ability::OpenHarmonyApp;
 use photocraft_engine::Session;
 use photocraft_ui_egui::PhotocraftApp;
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock, mpsc},
+    time::Duration,
+};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pixrune-128.png");
 const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/pixrune/src/main/resources/base/media/start_window_icon.png");
+
+/// Run `work` on a named worker, then signal `tx` and wake the UI once the creator published `repaint`.
+fn spawn_signal<T: Send + 'static>(
+    name: &str,
+    repaint: &Arc<OnceLock<egui::Context>>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<mpsc::Receiver<T>, String> {
+    let (tx, rx) = mpsc::channel();
+    let repaint = Arc::clone(repaint);
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            if tx.send(work()).is_ok()
+                && let Some(ctx) = repaint.get()
+            {
+                ctx.request_repaint();
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(rx)
+}
 
 pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = logging::install_logger();
@@ -26,18 +51,18 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let monitor = display::detect_async();
     let grants = Arc::new(files::Grants::new(directory.clone()));
+    let repaint: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
     let restore = Arc::clone(&grants);
-    let (fonts_tx, fonts_ready) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("pixrune-fonts".into())
-        .spawn(move || {
-            restore.restore();
-            let result = std::panic::catch_unwind(photocraft_ui_egui::type_tool::families)
-                .map(|_| ())
-                .map_err(|_| "Unable to load installed fonts. Restart Pixrune to retry.".to_owned());
-            let _ = fonts_tx.send(result);
-        })
-        .map_err(|error| error.to_string())?;
+    let grants_ready = spawn_signal("pixrune-grants", &repaint, move || restore.restore())?;
+    // Warm the installed-font catalog off the UI thread without gating splash dismissal on it;
+    // type panels pick up newly cataloged families via the catalog generation once it finishes.
+    if let Err(error) = std::thread::Builder::new().name("pixrune-fonts".into()).spawn(|| {
+        if std::panic::catch_unwind(photocraft_ui_egui::type_tool::families).is_err() {
+            log::warn!("Installed font scan stopped; bundled fonts remain available");
+        }
+    }) {
+        log::warn!("Could not start installed font scan: {error}");
+    }
     let events = winit::platform::ohos::events::subscribe();
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
         egui::ViewportBuilder::default()
@@ -60,14 +85,16 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    // `PhotocraftApp::setup_context` installs the HarmonyOS CJK fallbacks itself (upstream
+    // `cjk_fonts::append_ohos_cjk_fallbacks`), so no second zaoyu-ohos-common copy is loaded.
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Pixrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let _ = repaint.set(cc.egui_ctx.clone());
             PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let render_state = cc.wgpu_render_state.clone();
             let screen_pick = display::screen_color_service(cc);
@@ -98,7 +125,6 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 });
                 let services = services::build(&ability, &grants, &ctx, events, Some(cursor_pos), screen_pick, automation);
                 let mut app = PhotocraftApp::with_context(ctx.clone(), Session::new(), services);
-                zaoyu_ohos_common::fonts::install_cjk_fallback(&ctx);
                 app.background_jobs = true;
                 if let Some(receiver) = monitor {
                     app.services.read_displays = Some(Arc::new(display::detect_async));
@@ -122,18 +148,17 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 log::info!("Pixrune OpenHarmony editor ready");
                 app
             };
-            Ok(Box::new(StartupApp { fonts_ready, create: Some(Box::new(create)), app: None, error: None }))
+            Ok(Box::new(StartupApp { grants_ready, create: Some(Box::new(create)), app: None }))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
-/// Keep the Ability responsive while fonts and persisted file grants are loaded.
+/// Keep the Ability responsive while persisted file grants are restored.
 struct StartupApp {
-    fonts_ready: std::sync::mpsc::Receiver<Result<(), String>>,
+    grants_ready: mpsc::Receiver<()>,
     create: Option<Box<dyn FnOnce() -> Box<PhotocraftApp>>>,
     app: Option<Box<PhotocraftApp>>,
-    error: Option<String>,
 }
 
 impl eframe::App for StartupApp {
@@ -150,14 +175,10 @@ impl eframe::App for StartupApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.app.is_none() && self.error.is_none() {
-            match self.fonts_ready.try_recv() {
-                Ok(Ok(())) => self.app = self.create.take().map(|create| create()),
-                Ok(Err(error)) => self.error = Some(error),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some("Font loading stopped. Restart Pixrune to retry.".into())
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+        if self.app.is_none() {
+            match self.grants_ready.try_recv() {
+                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => self.app = self.create.take().map(|create| create()),
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
             }
         }
         if let Some(app) = &mut self.app {
@@ -169,13 +190,7 @@ impl eframe::App for StartupApp {
         if let Some(app) = &mut self.app {
             app.ui(ui, frame);
         } else {
-            zaoyu_ohos_common::splash::paint_startup_splash(
-                ui,
-                SPLASH_PNG,
-                "pixrune",
-                egui::Color32::from_rgb(0x0C, 0x7E, 0x86),
-                self.error.as_deref(),
-            );
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "pixrune", egui::Color32::from_rgb(0x0C, 0x7E, 0x86), None);
         }
     }
 
