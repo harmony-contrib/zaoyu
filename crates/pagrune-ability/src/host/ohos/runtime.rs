@@ -262,16 +262,19 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         egui::ViewportBuilder::default()
             .with_title("Pagrune")
             .with_app_id("com.richerfu.pagrune")
-            .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
         ICON_PNG,
         "Pagrune",
     );
+    // Lets the startup splash align its motif with the HarmonyOS launch window.
+    zaoyu_ohos_common::splash::track_window(&ability);
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability.clone()),
         viewport,
         persistence_path: Some(directory.join("app.ron")),
+        // HarmonyOS owns root window size/placement; never replay saved desktop geometry.
+        persist_window: false,
         system_font_fallback: false,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()

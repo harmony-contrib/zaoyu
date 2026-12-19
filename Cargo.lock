@@ -19386,7 +19386,7 @@ dependencies = [
 [[package]]
 name = "designcraft-color"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
  "kurbo 0.13.1",
@@ -19398,7 +19398,7 @@ dependencies = [
 [[package]]
 name = "designcraft-compose"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "designcraft-color",
  "designcraft-doc",
@@ -19419,7 +19419,7 @@ dependencies = [
 [[package]]
 name = "designcraft-doc"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "chrono",
  "designcraft-color",
@@ -19432,7 +19432,7 @@ dependencies = [
 [[package]]
 name = "designcraft-engine"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "caseless",
  "craft-atomic 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19472,7 +19472,7 @@ dependencies = [
 [[package]]
 name = "designcraft-epub"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-epub",
  "craft-mime 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19483,7 +19483,7 @@ dependencies = [
 [[package]]
 name = "designcraft-fonts"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "core-text 20.1.0",
  "harfrust 0.13.3",
@@ -19497,7 +19497,7 @@ dependencies = [
 [[package]]
 name = "designcraft-format"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-designcraft-format",
  "designcraft-doc",
@@ -19506,7 +19506,7 @@ dependencies = [
 [[package]]
 name = "designcraft-geom"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "flo_curves",
  "kurbo 0.13.1",
@@ -19518,7 +19518,7 @@ dependencies = [
 [[package]]
 name = "designcraft-idml"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-file-formats 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
  "craft-idml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19534,7 +19534,7 @@ dependencies = [
 [[package]]
 name = "designcraft-images"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
  "craft-eps 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19555,7 +19555,7 @@ dependencies = [
 [[package]]
 name = "designcraft-pdf"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "chrono",
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19579,7 +19579,7 @@ dependencies = [
 [[package]]
 name = "designcraft-pptx"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "chrono",
  "craft-image-codecs 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19598,7 +19598,7 @@ dependencies = [
 [[package]]
 name = "designcraft-render"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "bytemuck",
  "craft-image-codecs 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19619,7 +19619,7 @@ dependencies = [
 [[package]]
 name = "designcraft-textimport"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-docx 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
  "craft-file-formats 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -19633,7 +19633,7 @@ dependencies = [
 [[package]]
 name = "designcraft-tools"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "designcraft-color",
  "designcraft-compose",
@@ -19646,7 +19646,7 @@ dependencies = [
 [[package]]
 name = "designcraft-ui-egui"
 version = "0.22.0"
-source = "git+https://github.com/harmony-contrib/designcraft.git?rev=43d86370a6868b2fad0604e8ac83b5cf05b0b010#43d86370a6868b2fad0604e8ac83b5cf05b0b010"
+source = "git+https://github.com/harmony-contrib/designcraft.git?rev=657bae40c90c6a926f7427d5fceb225f52fb347a#657bae40c90c6a926f7427d5fceb225f52fb347a"
 dependencies = [
  "craft-automation 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
  "craft-behavior 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0be123b5f29cd203a2beba10277c8c539ce528b4)",
@@ -20041,7 +20041,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "bytemuck",
  "emath",
@@ -20648,7 +20648,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -20687,7 +20687,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "accesskit",
  "ahash",
@@ -20716,7 +20716,7 @@ dependencies = [
 [[package]]
 name = "egui-phosphor"
 version = "0.14.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "egui",
 ]
@@ -20724,7 +20724,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -20743,7 +20743,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -20770,7 +20770,7 @@ dependencies = [
 [[package]]
 name = "egui_extras"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "ahash",
  "egui",
@@ -20785,7 +20785,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "bytemuck",
  "egui",
@@ -20799,7 +20799,7 @@ dependencies = [
 [[package]]
 name = "egui_system_font_provider"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "epaint",
  "fontique",
@@ -20860,7 +20860,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "bytemuck",
  "serde",
@@ -21008,7 +21008,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -21035,7 +21035,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/richerfu/egui.git?rev=6c05e50f454aa91b93a1eccc3979031fda38815e#6c05e50f454aa91b93a1eccc3979031fda38815e"
+source = "git+https://github.com/richerfu/egui.git?rev=8e1e7095cc88de6fa6bb08b8c779c336c2d57a60#8e1e7095cc88de6fa6bb08b8c779c336c2d57a60"
 dependencies = [
  "brotli 9.1.5",
  "brotli-decompressor 6.4.2",
@@ -34508,7 +34508,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-automation"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "base64 0.22.1",
  "cap-std",
@@ -34534,7 +34534,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-bake"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "bytemuck",
  "rayon",
@@ -34547,7 +34547,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-compose"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "half",
  "rayon",
@@ -34560,7 +34560,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-core"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "serde",
  "serde_json",
@@ -34570,7 +34570,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-engine"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "chrono",
  "epaint_default_fonts",
@@ -34598,7 +34598,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-formats"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
@@ -34633,7 +34633,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-geom"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "glam 0.30.10",
  "mikktspace",
@@ -34645,7 +34645,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-paint"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "harfrust 0.12.0",
  "rayon",
@@ -34660,7 +34660,7 @@ dependencies = [
 [[package]]
 name = "texturecraft-render"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "bytemuck",
  "half",
@@ -34682,12 +34682,12 @@ dependencies = [
 [[package]]
 name = "texturecraft-texel"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 
 [[package]]
 name = "texturecraft-ui-egui"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40#f75bfece86bf0e3fcce3a7334d69e7137669ae40"
+source = "git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364#2260d0509fc4aac5230c10e7f21d7970780ac364"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -34707,7 +34707,7 @@ dependencies = [
  "craft-zip 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
  "eframe",
  "egui",
- "egui-phosphor 0.14.0 (git+https://github.com/harmony-contrib/texturecraft.git?rev=f75bfece86bf0e3fcce3a7334d69e7137669ae40)",
+ "egui-phosphor 0.14.0 (git+https://github.com/harmony-contrib/texturecraft.git?rev=2260d0509fc4aac5230c10e7f21d7970780ac364)",
  "flate2",
  "image",
  "js-sys",
@@ -38113,7 +38113,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/richerfu/winit.git?rev=2faf8cbbad9b4f3e322923e7c153b8578279e4d0#2faf8cbbad9b4f3e322923e7c153b8578279e4d0"
+source = "git+https://github.com/richerfu/winit.git?rev=5ba4ffa1a8c3fd8190a4f18209111e2860706757#5ba4ffa1a8c3fd8190a4f18209111e2860706757"
 dependencies = [
  "ahash",
  "android-activity",
