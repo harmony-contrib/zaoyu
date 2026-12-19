@@ -118,6 +118,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Visrune",
@@ -150,7 +151,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 open_url: Some(Arc::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
             };
             let app = artcraft_native::ArtcraftApp::with_branding(cc, branding, &directory).with_services(services);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             log::info!("Visrune OpenHarmony workbench ready");
             Ok(Box::new(App { app, grants, events }))
         }),

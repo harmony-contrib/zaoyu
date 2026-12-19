@@ -5,7 +5,7 @@ use gridcraft_ui_egui::{Inbox, Services};
 use openharmony_ability::OpenHarmonyApp;
 use std::sync::Arc;
 
-pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Context) -> Services {
+pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Context) -> (Services, Clipboard) {
     let inbox = Inbox::default();
     let open_inbox = Arc::clone(&inbox);
     let open_ability = ability.clone();
@@ -18,11 +18,12 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
     let save_grants = Arc::clone(grants);
     let save_ctx = ctx.clone();
     let url_ability = ability.clone();
-    let clipboard = Clipboard::new(ability.clone());
+    let clipboard = Clipboard::new(ability.clone(), ctx.clone());
+    let copy_clip = clipboard.clone();
     let image = clipboard.clone();
     let html = clipboard.clone();
     let text = clipboard.clone();
-    Services {
+    let services = Services {
         branding: Some(gridcraft_ui_egui::Branding {
             name: "Gridrune",
             icon_png: include_bytes!("../../../../../branding/gridrune-128.png"),
@@ -36,10 +37,10 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
         })),
         inbox: Some(inbox),
         save_dialog: Some(Box::new(move |suggested| files::save_dialog(&save_ability, &save_grants, &save_ctx, suggested))),
-        copy_html: Some(Box::new(move |html, text| clipboard.copy_html(html, text))),
-        paste_html: Some(Box::new(move || html.read("text/html"))),
+        copy_html: Some(Box::new(move |html, text| copy_clip.copy_html(html, text))),
+        paste_html: Some(Box::new(move || html.read_html())),
         paste_image: Some(Box::new(move || image.read_image())),
-        paste_text: Some(Box::new(move || text.read("text/plain"))),
+        paste_text: Some(Box::new(move || text.read_text())),
         open_url: Some(Box::new(move |url| {
             let gridcraft_engine::links::LinkKind::External(url) = gridcraft_engine::links::classify(url) else {
                 log::warn!("Only http, https and mailto links can be opened");
@@ -50,5 +51,6 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::
             }
         })),
         ..Default::default()
-    }
+    };
+    (services, clipboard)
 }

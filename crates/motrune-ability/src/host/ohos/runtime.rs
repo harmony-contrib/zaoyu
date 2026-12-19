@@ -6,10 +6,11 @@ use effectcraft_ui_egui::EffectcraftApp;
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     time::Duration,
 };
 use winit::platform::ohos::events::PlatformEvent;
+use zaoyu_ohos_common::clipboard::{AsyncClipboard, ReadRequest};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/motrune-128.png");
 const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/motrune/src/main/resources/base/media/start_window_icon.png");
@@ -31,23 +32,39 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     catalog.scan_in_background();
     let grants = Arc::new(files::Grants::new(directory.clone()));
     let (ready_tx, ready) = mpsc::channel();
+    let repaint_slot: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
     let startup_grants = Arc::clone(&grants);
+    let startup_repaint = Arc::clone(&repaint_slot);
     std::thread::Builder::new()
         .name("motrune-ohos-startup".into())
         .spawn(move || {
-            let result = effectcraft_engine::guard::guarded("OpenHarmony font and file grant loading", || {
+            let result = effectcraft_engine::guard::guarded("OpenHarmony file grant loading", || {
                 startup_grants.restore();
-                // This version of Motrune has its own font database. Register the same
-                // directory there as well as in the suite catalogue, for text tools and imports.
-                let fonts = &effectcraft_engine::text::fonts::DirectorySource { dirs: vec![PathBuf::from("/system/fonts")] };
-                effectcraft_engine::text::fonts::add_source(fonts);
-                effectcraft_engine::text::fonts::scan_system();
                 Ok(())
             })
             .map_err(|error| error.to_string());
             let _ = ready_tx.send(result);
+            if let Some(ctx) = startup_repaint.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+                ctx.request_repaint();
+            }
         })
-        .map_err(|error| format!("Cannot start font and file grant loader: {error}"))?;
+        .map_err(|error| format!("Cannot start file grant loader: {error}"))?;
+    // Register /system/fonts and scan system fonts off the splash gate so startup never waits on
+    // font directory enumeration.
+    let font_repaint = Arc::clone(&repaint_slot);
+    if let Err(error) = std::thread::Builder::new().name("motrune-fonts".into()).spawn(move || {
+        let _ = effectcraft_engine::guard::guarded("OpenHarmony font loading", || {
+            let fonts = &effectcraft_engine::text::fonts::DirectorySource { dirs: vec![PathBuf::from("/system/fonts")] };
+            effectcraft_engine::text::fonts::add_source(fonts);
+            effectcraft_engine::text::fonts::scan_system_in_background();
+            Ok(())
+        });
+        if let Some(ctx) = font_repaint.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+            ctx.request_repaint();
+        }
+    }) {
+        log::warn!("Cannot start Motrune font loader: {error}");
+    }
 
     // Subscribe before creating the first rendering surface so launch Wants are retained.
     let events = winit::platform::ohos::events::subscribe();
@@ -87,7 +104,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             effectcraft_ui_egui::framework::install(&cc.egui_ctx)?;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             EffectcraftApp::install_ime_reset_hooks(&cc.egui_ctx);
             cc.egui_ctx.set_embed_viewports(true);
             let gpu_failures = effectcraft_ui_egui::gpu_failure::GpuFailureBridge::new(&cc.egui_ctx);
@@ -141,7 +158,9 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let file_ctx = cc.egui_ctx.clone();
             app.hooks.file_dialog_async_with_options =
                 Some(Box::new(move |request, done| files::dialog(file_app.clone(), Arc::clone(&file_grants), file_ctx.clone(), request, done)));
-            app.hooks.clipboard_text = Some(clipboard::text_service(ability.clone()));
+            *repaint_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(cc.egui_ctx.clone());
+            let clipboard = AsyncClipboard::new(ability.clone()).with_repaint(cc.egui_ctx.clone());
+            app.hooks.clipboard_text = Some(clipboard::text_service(clipboard.clone()));
             app.hooks.system_theme = Some(Box::new(move |_| zaoyu_ohos_common::config::system_egui_theme(&ability)));
             // cpal 0.16 does not implement OHOS. The audio hooks stay unset, so preview
             // remains usable without trying to initialize a Linux/ALSA device.
@@ -152,7 +171,17 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 control
             };
             log::info!("Motrune OpenHarmony workbench ready");
-            Ok(Box::new(Host { app, events, grants, #[cfg(feature = "ohos-control")] control, ready: Some(ready), startup_error: None }))
+            Ok(Box::new(Host {
+                app,
+                clipboard,
+                pending_svg: None,
+                events,
+                grants,
+                #[cfg(feature = "ohos-control")]
+                control,
+                ready: Some(ready),
+                startup_error: None,
+            }))
         }),
     )
     .map_err(|error| error.to_string())
@@ -162,6 +191,8 @@ struct Host {
     #[cfg(feature = "ohos-control")]
     control: crate::host::control_server::Control,
     app: EffectcraftApp,
+    clipboard: AsyncClipboard,
+    pending_svg: Option<String>,
     events: mpsc::Receiver<PlatformEvent>,
     grants: Arc<files::Grants>,
     ready: Option<mpsc::Receiver<Result<(), String>>>,
@@ -193,6 +224,11 @@ impl eframe::App for Host {
         if !self.loading(ctx) {
             #[cfg(feature = "ohos-control")]
             self.control.forward();
+            if let Some(svg) = self.pending_svg.take()
+                && let Err(error) = effectcraft_ui_egui::menus::invoke(&mut self.app, ctx, "edit.pasteSvg", serde_json::json!({"svg": svg}))
+            {
+                self.app.ui.status = error;
+            }
             self.app.logic(ctx, frame);
         }
     }
@@ -212,7 +248,23 @@ impl eframe::App for Host {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut)) {
+            self.clipboard.invalidate();
+        }
         if self.ready.is_none() && self.startup_error.is_none() && self.app.is_ready() {
+            // Seamless paste replay contract: EffectCraft calls `clipboard_text` only from
+            // `edit.paste` (when no `Event::Paste` text was carried) and `native_menu` text-field
+            // paste. On arrival, push `Event::Paste(text)` when a text field/edit is active, or
+            // invoke `edit.pasteSvg` for SVG markup so internal layer pastes never run twice.
+            if self.clipboard.take_arrived()
+                && let Some(text) = self.clipboard.snapshot(ReadRequest::Content).and_then(|snapshot| snapshot.text())
+            {
+                if ctx.text_edit_focused() || self.app.session.state.text_edit.is_some() {
+                    input.events.push(egui::Event::Paste(text));
+                } else if effectcraft_engine::vector::is_svg_text(&text) {
+                    self.pending_svg = Some(text);
+                }
+            }
             for event in self.events.try_iter() {
                 if let PlatformEvent::Want { uri, .. } = event
                     && !uri.is_empty()

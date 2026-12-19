@@ -10,7 +10,7 @@ use super::{
     files::{self, Errors, Grants},
 };
 
-pub fn build(ability: &OpenHarmonyApp, grants: &Arc<Grants>, directory: &Path, errors: &Errors) -> Services {
+pub fn build(ability: &OpenHarmonyApp, grants: &Arc<Grants>, directory: &Path, errors: &Errors, repaint: &egui::Context) -> Services {
     let writer: vectorcraft_ui_egui::background::SharedWriteFn = {
         let (ability, grants) = (ability.clone(), grants.clone());
         Arc::new(move |path, bytes| {
@@ -27,6 +27,7 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<Grants>, directory: &Path, e
     };
     let probe_ability = ability.clone();
     let probe_errors = errors.clone();
+    let probe_repaint = repaint.clone();
     Services {
         branding: Some(vectorcraft_ui_egui::Branding {
             name: "Vecrune",
@@ -41,8 +42,8 @@ pub fn build(ability: &OpenHarmonyApp, grants: &Arc<Grants>, directory: &Path, e
         write_shared: Some(writer),
         stream_shared: Some(stream),
         exists: Some(Arc::new(|path| Path::new(path).exists())),
-        clipboard: Some(Box::new(clipboard::Clipboard::new(ability.clone(), errors.clone()))),
-        clipboard_probe: Some(Box::new(move || Box::new(clipboard::Clipboard::new(probe_ability, probe_errors)))),
+        clipboard: Some(Box::new(clipboard::Clipboard::new(ability.clone(), errors.clone(), Some(repaint.clone())))),
+        clipboard_probe: Some(Box::new(move || Box::new(clipboard::Clipboard::new(probe_ability, probe_errors, Some(probe_repaint))))),
         recovery_store: Some(Arc::new(FolderStore::new(directory.join("recovery")))),
         ..Default::default()
     }

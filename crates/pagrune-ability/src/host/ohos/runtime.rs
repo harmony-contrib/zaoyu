@@ -5,8 +5,12 @@ use openharmony_ability::OpenHarmonyApp;
 use pdfcraft_ui_egui::{Clip, OhosClipboardHooks, OsEvent, PdfCraftApp};
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, OnceLock, PoisonError, mpsc},
-    time::{Duration, SystemTime},
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant, SystemTime},
 };
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pagrune-128.png");
@@ -121,40 +125,113 @@ fn decode_image_rgba(bytes: &[u8]) -> Option<Clip> {
     (rgba.len() == expected).then_some(Clip::Image { width, height, rgba })
 }
 
-type CachedClip = Option<(u32, Option<Clip>)>;
+/// Minimum interval between background pasteboard change-counter checks.
+const REV_POLL_INTERVAL: Duration = Duration::from_millis(750);
+/// Minimum interval after a completed read attempt before starting another one on a miss.
+const READ_BACKOFF: Duration = Duration::from_millis(500);
+/// Backoff after a failed pasteboard read so repeated `has()` calls cannot flood the queue.
+const ERROR_BACKOFF: Duration = Duration::from_secs(2);
 
-fn install_clipboard_hooks(ability: &OpenHarmonyApp) {
-    let cache: Arc<Mutex<CachedClip>> = Arc::new(Mutex::new(None));
+#[derive(Default)]
+struct ClipboardCache {
+    /// Last revision observed from a background worker call.
+    current_rev: Option<u32>,
+    /// When the last background revision check started or finished.
+    rev_checked_at: Option<Instant>,
+    /// Cached clipboard answer for `cached_rev`.
+    entry: Option<(Option<u32>, Option<Clip>)>,
+    /// Earliest time another background read may be started after a miss or error.
+    next_read_at: Option<Instant>,
+}
+
+fn clips_equal(a: Option<&Clip>, b: Option<&Clip>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(Clip::Text(x)), Some(Clip::Text(y))) => x == y,
+        (Some(Clip::Image { width: w1, height: h1, rgba: r1 }), Some(Clip::Image { width: w2, height: h2, rgba: r2 })) => {
+            w1 == w2 && h1 == h2 && r1 == r2
+        }
+        _ => false,
+    }
+}
+
+fn wake_repaint(repaint: &Mutex<Option<egui::Context>>) {
+    let ctx = repaint.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(ctx) = ctx {
+        ctx.request_repaint();
+    }
+}
+
+fn install_clipboard_hooks(ability: &OpenHarmonyApp) -> Arc<Mutex<Option<egui::Context>>> {
+    let cache = Arc::new(Mutex::new(ClipboardCache::default()));
     let commands = Arc::new(CommandQueue::default());
+    let in_flight = Arc::new(AtomicBool::new(false));
+    let rev_in_flight = Arc::new(AtomicBool::new(false));
+    let repaint: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
 
     let read = {
         let app = ability.clone();
         let cache = Arc::clone(&cache);
         let commands = Arc::clone(&commands);
+        let in_flight = Arc::clone(&in_flight);
+        let rev_in_flight = Arc::clone(&rev_in_flight);
+        let repaint = Arc::clone(&repaint);
         Box::new(move || {
-            let rev = clipboard_revision(&app)?;
-            if let Some(cached) = cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .and_then(|(stored_rev, clip)| (*stored_rev == rev).then(|| clip.clone()))
-            {
-                return cached;
+            let now = Instant::now();
+            let (cached_answer, should_refresh_rev, should_read) = {
+                let state = cache.lock().unwrap_or_else(PoisonError::into_inner);
+                let hit = state.entry.as_ref().and_then(|(stored_rev, clip)| (*stored_rev == state.current_rev).then(|| clip.clone()));
+                let stale_rev = state.rev_checked_at.is_none_or(|at| now.saturating_duration_since(at) >= REV_POLL_INTERVAL);
+                let backoff_ok = state.next_read_at.is_none_or(|at| now >= at);
+                (hit, stale_rev, hit_is_none(&state) && backoff_ok)
+            };
+
+            if should_refresh_rev && !rev_in_flight.swap(true, Ordering::AcqRel) {
+                let app = app.clone();
+                let cache = Arc::clone(&cache);
+                let rev_in_flight = Arc::clone(&rev_in_flight);
+                let repaint = Arc::clone(&repaint);
+                commands.push(async move {
+                    let rev = clipboard_revision(&app);
+                    let changed = {
+                        let mut state = cache.lock().unwrap_or_else(PoisonError::into_inner);
+                        let changed = state.current_rev != rev;
+                        state.current_rev = rev;
+                        state.rev_checked_at = Some(Instant::now());
+                        changed
+                    };
+                    rev_in_flight.store(false, Ordering::Release);
+                    if changed {
+                        wake_repaint(&repaint);
+                    }
+                });
             }
+
+            if let Some(clip) = cached_answer {
+                return clip;
+            }
+            if !should_read || in_flight.swap(true, Ordering::AcqRel) {
+                return None;
+            }
+
             let app = app.clone();
             let cache = Arc::clone(&cache);
+            let in_flight = Arc::clone(&in_flight);
+            let repaint = Arc::clone(&repaint);
             commands.push(async move {
-                let rev = clipboard_revision(&app);
+                let rev_before = clipboard_revision(&app);
                 let result: Result<Option<Clip>, winit::platform::ohos::ability::napi_ohos::Error> = async {
                     let _ = app.request_permission("ohos.permission.READ_PASTEBOARD").await?;
                     let client = ClipboardClient::new(&app)?;
                     if let Ok(contents) = client.read_content().await {
                         let png_bytes = contents.png.or_else(|| {
-                            contents
-                                .uris
-                                .iter()
-                                .filter_map(|uri| winit::platform::ohos::drag_drop::file_path(uri))
-                                .find_map(|path| std::fs::read(path).ok())
+                            contents.uris.iter().filter_map(|uri| winit::platform::ohos::drag_drop::file_path(uri)).find_map(|path| {
+                                let len = std::fs::metadata(&path).ok()?.len();
+                                if len == 0 || len > zaoyu_ohos_common::clipboard::MAX_IMAGE_FILE_BYTES {
+                                    return None;
+                                }
+                                std::fs::read(path).ok()
+                            })
                         });
                         if let Some(bytes) = png_bytes
                             && let Some(clip) = decode_image_rgba(&bytes)
@@ -166,13 +243,33 @@ fn install_clipboard_hooks(ability: &OpenHarmonyApp) {
                     Ok(text)
                 }
                 .await;
-                match result {
-                    Ok(clip) => {
-                        if let Some(r) = rev.filter(|r| Some(*r) == clipboard_revision(&app)) {
-                            *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((r, clip));
+                let rev_after = clipboard_revision(&app);
+                let should_wake = {
+                    let mut state = cache.lock().unwrap_or_else(PoisonError::into_inner);
+                    state.rev_checked_at = Some(Instant::now());
+                    if rev_after.is_some() {
+                        state.current_rev = rev_after;
+                    }
+                    match result {
+                        Ok(clip) => {
+                            let stable = rev_before.is_some() && rev_before == rev_after;
+                            let changed = state.entry.as_ref().is_none_or(|(_, prev)| !clips_equal(prev.as_ref(), clip.as_ref()));
+                            if stable || rev_after.is_none() {
+                                state.entry = Some((rev_after, clip));
+                            }
+                            state.next_read_at = Some(Instant::now() + READ_BACKOFF);
+                            changed
+                        }
+                        Err(e) => {
+                            log::warn!("OHOS pasteboard read failed: {e}");
+                            state.next_read_at = Some(Instant::now() + ERROR_BACKOFF);
+                            false
                         }
                     }
-                    Err(e) => log::warn!("OHOS pasteboard read failed: {e}"),
+                };
+                in_flight.store(false, Ordering::Release);
+                if should_wake {
+                    wake_repaint(&repaint);
                 }
             });
             None
@@ -183,19 +280,27 @@ fn install_clipboard_hooks(ability: &OpenHarmonyApp) {
         let app = ability.clone();
         let cache = Arc::clone(&cache);
         let commands = Arc::clone(&commands);
+        let repaint = Arc::clone(&repaint);
         Box::new(move |width: usize, height: usize, rgba: &[u8]| -> Result<(), String> {
             let (w, h) = (u32::try_from(width).map_err(|e| e.to_string())?, u32::try_from(height).map_err(|e| e.to_string())?);
             let rgba_vec = rgba.to_vec();
             let cached_clip = Clip::Image { width, height, rgba: rgba_vec.clone() };
             let app = app.clone();
             let cache = Arc::clone(&cache);
+            let repaint = Arc::clone(&repaint);
             commands.push(async move {
                 let res = async { ClipboardClient::new(&app)?.write_image(&rgba_vec, w, h).await }.await;
                 match res {
                     Ok(()) => {
-                        if let Some(rev) = clipboard_revision(&app) {
-                            *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((rev, Some(cached_clip)));
+                        let rev = clipboard_revision(&app);
+                        {
+                            let mut state = cache.lock().unwrap_or_else(PoisonError::into_inner);
+                            state.current_rev = rev;
+                            state.rev_checked_at = Some(Instant::now());
+                            state.entry = Some((rev, Some(cached_clip)));
+                            state.next_read_at = Some(Instant::now() + READ_BACKOFF);
                         }
+                        wake_repaint(&repaint);
                     }
                     Err(e) => log::warn!("OHOS image pasteboard write failed: {e}"),
                 }
@@ -205,6 +310,11 @@ fn install_clipboard_hooks(ability: &OpenHarmonyApp) {
     };
 
     pdfcraft_ui_egui::set_ohos_clipboard_hooks(OhosClipboardHooks { read, set_image });
+    repaint
+}
+
+fn hit_is_none(state: &ClipboardCache) -> bool {
+    !state.entry.as_ref().is_some_and(|(stored_rev, _)| *stored_rev == state.current_rev)
 }
 
 fn surface_texture_limits(mut required: eframe::wgpu::Limits, supported: &eframe::wgpu::Limits) -> eframe::wgpu::Limits {
@@ -254,7 +364,7 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }
         ctx.input(|i| i.pointer.latest_pos())
     });
-    install_clipboard_hooks(&ability);
+    let clipboard_repaint = install_clipboard_hooks(&ability);
 
     let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     let events = winit::platform::ohos::events::subscribe();
@@ -294,7 +404,8 @@ pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            *clipboard_repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some(cc.egui_ctx.clone());
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             let mut app = PdfCraftApp::new();
             app.branding = Some(pdfcraft_ui_egui::Branding {
                 name: "Pagrune",

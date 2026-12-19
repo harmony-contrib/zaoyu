@@ -31,8 +31,8 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     if let Err(error) = std::fs::create_dir_all(directory.join("Templates")) {
         log::warn!("could not create templates directory: {error}");
     }
-    let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&directory.join("fonts"));
-    log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
+    let fonts_repaint: Arc<std::sync::OnceLock<egui::Context>> = Arc::new(std::sync::OnceLock::new());
+    spawn_user_fonts(directory.join("fonts"), Arc::clone(&fonts_repaint));
 
     let grants = Arc::new(files::Grants::new(directory.clone()));
     if let Err(error) = grants.restore_async("quilrune-grants") {
@@ -62,13 +62,15 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Quilrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            let _ = fonts_repaint.set(cc.egui_ctx.clone());
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             let wake_ctx = cc.egui_ctx.clone();
             let (intake, intake_tx) = FileIntake::new(craft_quilrune::host::Wake::new(move || wake_ctx.request_repaint()));
             let services = Services {
@@ -117,6 +119,24 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+/// Load the user's installed fonts on a worker so startup never waits on reading/decoding them.
+/// `FontDb` bumps its generation when faces arrive, so text laid out earlier resolves again; the
+/// repaint makes that visible as soon as the creator published its context.
+fn spawn_user_fonts(dir: PathBuf, repaint: Arc<std::sync::OnceLock<egui::Context>>) {
+    let spawned = std::thread::Builder::new().name("quilrune-user-fonts".into()).spawn(move || {
+        let (loaded, skipped) = wordcraft_fonts::FontDb::global().load_user_fonts(&dir);
+        log::info!("user fonts: {} loaded, {} skipped", loaded.len(), skipped.len());
+        if !loaded.is_empty()
+            && let Some(ctx) = repaint.get()
+        {
+            ctx.request_repaint();
+        }
+    });
+    if let Err(error) = spawned {
+        log::warn!("Could not start the user font loader: {error}");
+    }
 }
 
 struct App {

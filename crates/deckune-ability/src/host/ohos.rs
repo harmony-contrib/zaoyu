@@ -116,6 +116,10 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    // DeckCraft's `ui_fonts` (in `SlideApp::new_embedded`) adds the HarmonyOS fonts to its own
+    // `FontDb` and UI stack; that is the single CJK path. Register them from a worker now so the
+    // creator finds the faces already parsed and the files in the page cache.
+    preload_document_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Deckune",
@@ -139,37 +143,112 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 ..Default::default()
             };
             let mut app = SlideApp::new_embedded(&cc.egui_ctx, &directory, services)?;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
             if (app.ui.language.is_empty() || app.ui.language.eq_ignore_ascii_case("auto"))
                 && let Some(lang) = system_cfg.language.as_deref().and_then(deckcraft_ui_egui::i18n::normalize_pref)
             {
                 app.ui.language = lang.to_owned();
             }
-            app.session.recovery_dir = Some(directory.join("recovery"));
-            match app.session.execute("file.recovery.open", &serde_json::json!({})) {
-                Ok(value) => {
-                    if let Some(count) = value.get("opened").and_then(|opened| opened.as_array()).map(Vec::len).filter(|count| *count > 0) {
-                        app.set_status(format!("Recovered {count} unsaved presentation(s) from the last session"));
-                    }
-                }
-                Err(error) => log::warn!("could not restore presentations: {error}"),
-            }
+            let recovery_dir = directory.join("recovery");
+            app.session.recovery_dir = Some(recovery_dir.clone());
+            let recovered = spawn_recovery(recovery_dir, cc.egui_ctx.clone());
             app.open_backstage(deckcraft_ui_egui::backstage::Page::Home);
             log::info!("Deckune OpenHarmony workbench ready");
-            Ok(Box::new(App { app, grants, events }))
+            Ok(Box::new(App { app, grants, events, recovered }))
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+const OHOS_DOCUMENT_FONTS: [(&str, &str); 3] = [
+    ("HarmonyOS Sans SC", "/system/fonts/HarmonyOS_Sans_SC.ttf"),
+    ("HarmonyOS Sans TC", "/system/fonts/HarmonyOS_Sans_TC.ttf"),
+    ("HarmonyOS Sans", "/system/fonts/HarmonyOS_Sans.ttf"),
+];
+
+/// Register the HarmonyOS faces DeckCraft's `uifonts::ohos_fonts` loads, from a worker thread and
+/// with the same 40 MiB bound. `FontDb` skips faces it already has, so the creator's own pass then
+/// only re-reads cached files and keeps no second copy.
+fn preload_document_fonts() {
+    let spawned = std::thread::Builder::new().name("deckune-fonts".into()).spawn(|| {
+        use std::io::Read as _;
+        const LIMIT: u64 = 40 << 20;
+        let started = std::time::Instant::now();
+        let db = deckcraft_fonts::FontDb::global();
+        for (family, path) in OHOS_DOCUMENT_FONTS {
+            let Ok(file) = std::fs::File::open(path) else { continue };
+            let mut bytes = Vec::new();
+            if file.take(LIMIT + 1).read_to_end(&mut bytes).is_err() || bytes.is_empty() || bytes.len() as u64 > LIMIT {
+                continue;
+            }
+            db.add_font(bytes);
+            let _ = db.face(family, "Regular");
+        }
+        log::info!("Preloaded HarmonyOS document fonts in {:?}", started.elapsed());
+    });
+    if let Err(error) = spawned {
+        log::warn!("Could not start background font preload: {error}");
+    }
+}
+
+type Recovered = Result<Vec<deckcraft_engine::DocState>, String>;
+
+/// Read and parse last session's recovery snapshots on a worker; [`App::logic`] adds them.
+fn spawn_recovery(dir: PathBuf, ctx: egui::Context) -> Option<mpsc::Receiver<Recovered>> {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("deckune-recovery".into()).spawn(move || {
+        let mut scratch = deckcraft_engine::Session::default();
+        let result =
+            deckcraft_engine::recovery::open(&mut scratch, &dir).map(|_| scratch.documents().to_vec()).map_err(|error| error.to_string());
+        if tx.send(result).is_ok() {
+            ctx.request_repaint();
+        }
+    });
+    match spawned {
+        Ok(_) => Some(rx),
+        Err(error) => {
+            log::warn!("could not start presentation recovery: {error}");
+            None
+        }
+    }
 }
 
 struct App {
     app: SlideApp,
     grants: Arc<crate::host::files::Grants>,
     events: mpsc::Receiver<PlatformEvent>,
+    recovered: Option<mpsc::Receiver<Recovered>>,
+}
+
+impl App {
+    fn poll_recovery(&mut self) {
+        let Some(rx) = &self.recovered else { return };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("recovery worker stopped".to_owned()),
+        };
+        self.recovered = None;
+        match result {
+            Ok(documents) => {
+                let mut count = 0usize;
+                for document in documents {
+                    if !self.app.session.documents().iter().any(|open| open.uid == document.uid) {
+                        self.app.session.add_document(document);
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    self.app.set_status(format!("Recovered {count} unsaved presentation(s) from the last session"));
+                }
+            }
+            Err(error) => log::warn!("could not restore presentations: {error}"),
+        }
+    }
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_recovery();
         let paths: Vec<String> = zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants)
             .into_iter()
             .map(|path| path.to_string_lossy().into_owned())

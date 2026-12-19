@@ -3,13 +3,44 @@
 
 use materialcraft_ui_egui::{FileDialogKind, Services};
 use std::{
+    collections::HashMap,
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{Arc, OnceLock, mpsc},
+    time::Duration,
 };
 use winit::platform::ohos::events::PlatformEvent;
 use zaoyu_ohos_common::grants::{DialogMode, DialogSpec, Grants, spawn_file_dialog};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../branding/shadrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../entries/shadrune/src/main/resources/base/media/start_window_icon.png");
+const SPLASH_BG: egui::Color32 = egui::Color32::from_rgb(0x7D, 0x59, 0x8A);
+
+struct StorageSnapshot(HashMap<String, String>);
+
+impl StorageSnapshot {
+    fn capture(storage: Option<&dyn eframe::Storage>, keys: &[&str]) -> Option<Self> {
+        let storage = storage?;
+        let mut values = HashMap::new();
+        for &key in keys {
+            if let Some(value) = storage.get_string(key) {
+                values.insert(key.to_owned(), value);
+            }
+        }
+        Some(Self(values))
+    }
+}
+
+impl eframe::Storage for StorageSnapshot {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, _key: &str, _value: String) {}
+
+    fn remove_string(&mut self, _key: &str) {}
+
+    fn flush(&mut self) {}
+}
 
 pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), String> {
     install_logger();
@@ -30,7 +61,14 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
     let url_ability = ability.clone();
     let events = winit::platform::ohos::events::subscribe();
 
-    let session = materialcraft_engine::new_session();
+    // `materialcraft_engine::new_session()` parses every built-in `.sbs` package (~900 ms on
+    // MateBook Pro). Run it off `onCreate` and present the launch-matched splash as Frame 1 so
+    // cold launch never hits HarmonyOS `APP_START_SLOW`.
+    let repaint: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
+    let session_rx = spawn_session(Arc::clone(&repaint));
+
+    // Align the Frame 1 splash motif with HarmonyOS's launch window and `EditorHostSurface`.
+    zaoyu_ohos_common::splash::track_window(&ability);
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
         egui::ViewportBuilder::default()
             .with_title("Shadrune")
@@ -50,50 +88,138 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    // Upstream `MaterialCraftApp::new` runs `theme::install`, which loads HarmonyOS CJK fonts into
+    // Proportional/Monospace/signature/SEMIBOLD; skip the duplicate zaoyu-ohos-common copy.
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Shadrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let _ = repaint.set(cc.egui_ctx.clone());
+            let storage = StorageSnapshot::capture(cc.storage, &["ui"]);
             let dialog_grants = Arc::clone(&grants);
             let dialog_ctx = cc.egui_ctx.clone();
-            let services = Services {
-                branding: Some(materialcraft_ui_egui::Branding {
-                    name: "Shadrune",
-                    icon_png: ICON_PNG,
-                    attribution: "Shadrune · 造隅。Based on MaterialCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
-                }),
-                file_dialog: Some(Box::new(move |request| {
-                    let mode = match request.kind {
-                        FileDialogKind::Open => DialogMode::Open,
-                        FileDialogKind::OpenMany => DialogMode::OpenMany,
-                        FileDialogKind::Save => DialogMode::Save,
-                        FileDialogKind::Folder => DialogMode::Folder,
-                    };
-                    let filters = request.filters.into_iter().map(|filter| (filter.name, filter.extensions)).collect();
-                    spawn_file_dialog(
-                        dialog_ability.clone(),
-                        Arc::clone(&dialog_grants),
-                        dialog_ctx.clone(),
-                        DialogSpec { mode, filters, directory: request.directory, file_name: request.file_name },
-                    )
-                })),
-                open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
+            let system_lang = system_cfg.language;
+            let create = move |ctx: &egui::Context, session: materialcraft_engine::Session| {
+                let mut init_cc = eframe::CreationContext::_new_kittest(ctx.clone());
+                init_cc.storage = storage.as_ref().map(|snapshot| snapshot as &dyn eframe::Storage);
+                let services = Services {
+                    branding: Some(materialcraft_ui_egui::Branding {
+                        name: "Shadrune",
+                        icon_png: ICON_PNG,
+                        attribution: "Shadrune · 造隅。Based on MaterialCraft, copyright the original contributors. MIT OR Apache-2.0; see packaged licenses.",
+                    }),
+                    file_dialog: Some(Box::new(move |request| {
+                        let mode = match request.kind {
+                            FileDialogKind::Open => DialogMode::Open,
+                            FileDialogKind::OpenMany => DialogMode::OpenMany,
+                            FileDialogKind::Save => DialogMode::Save,
+                            FileDialogKind::Folder => DialogMode::Folder,
+                        };
+                        let filters = request.filters.into_iter().map(|filter| (filter.name, filter.extensions)).collect();
+                        spawn_file_dialog(
+                            dialog_ability.clone(),
+                            Arc::clone(&dialog_grants),
+                            dialog_ctx.clone(),
+                            DialogSpec { mode, filters, directory: request.directory, file_name: request.file_name },
+                        )
+                    })),
+                    open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
+                };
+                let mut app = materialcraft_ui_egui::MaterialCraftApp::new(&init_cc, session);
+                app.services = services;
+                if app.ui.prefs.language.is_empty()
+                    && let Some(lang) = system_lang
+                {
+                    app.ui.prefs.language = lang;
+                }
+                log::info!("Shadrune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
+                App { app, grants, events }
             };
-            let mut app = materialcraft_ui_egui::MaterialCraftApp::new(cc, session);
-            app.services = services;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
-            if app.ui.prefs.language.is_empty()
-                && let Some(lang) = system_cfg.language
-            {
-                app.ui.prefs.language = lang;
-            }
-            log::info!("Shadrune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, grants, events }))
+            Ok(Box::new(StartupApp { session_rx, create: Some(Box::new(create)), app: None, splash_painted: false }))
         }),
     )
     .map_err(|error| format!("Shadrune event loop failed: {error}"))
+}
+
+fn spawn_session(repaint: Arc<OnceLock<egui::Context>>) -> mpsc::Receiver<materialcraft_engine::Session> {
+    let (tx, rx) = mpsc::channel();
+    let bg_tx = tx.clone();
+    let spawned = std::thread::Builder::new().name("shadrune-session".into()).spawn(move || {
+        let started = std::time::Instant::now();
+        let session = materialcraft_engine::new_session();
+        log::info!("Shadrune built-in library ready in {:?}", started.elapsed());
+        if bg_tx.send(session).is_ok()
+            && let Some(ctx) = repaint.get()
+        {
+            ctx.request_repaint();
+        }
+    });
+    if let Err(error) = spawned {
+        log::warn!("Could not start background session worker; initializing inline: {error}");
+        let _ = tx.send(materialcraft_engine::new_session());
+    }
+    rx
+}
+
+type CreateApp = Box<dyn FnOnce(&egui::Context, materialcraft_engine::Session) -> App>;
+
+struct StartupApp {
+    session_rx: mpsc::Receiver<materialcraft_engine::Session>,
+    create: Option<CreateApp>,
+    app: Option<App>,
+    splash_painted: bool,
+}
+
+impl eframe::App for StartupApp {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.app.is_none() && self.splash_painted {
+            match self.session_rx.try_recv() {
+                Ok(session) => {
+                    if let Some(create) = self.create.take() {
+                        self.app = Some(create(ctx, session));
+                        ctx.request_repaint();
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    log::error!("Shadrune session worker stopped before delivering the initial session");
+                }
+            }
+        }
+        if let Some(app) = &mut self.app {
+            app.logic(ctx, frame);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(app) = &mut self.app {
+            app.ui(ui, frame);
+        } else {
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "shadrune", SPLASH_BG, None);
+            if !self.splash_painted {
+                self.splash_painted = true;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(app) = &mut self.app {
+            app.raw_input_hook(ctx, input);
+        }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if let Some(app) = &mut self.app {
+            app.save(storage);
+        }
+    }
+
+    fn auto_save_interval(&self) -> Duration {
+        self.app.as_ref().map_or_else(|| Duration::from_secs(30), |app| app.auto_save_interval())
+    }
 }
 
 fn install_logger() {

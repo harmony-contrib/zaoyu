@@ -60,6 +60,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Beatrune",
@@ -87,7 +88,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 })),
             };
             let app = LoopcraftApp::new_with_services(session, services).with_context(&cc.egui_ctx).with_recovery();
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             log::info!("Beatrune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
             Ok(Box::new(App { app, grants, events }))
         }),

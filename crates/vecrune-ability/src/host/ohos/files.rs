@@ -5,27 +5,51 @@
 
 use openharmony_ability::OpenHarmonyApp;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, mpsc},
 };
 use winit::platform::ohos::{
     file_access::{self, permissions},
     plugins::files::{FileDialogOptions, FilesExt as _},
+    task,
 };
 
 // A directory read/write grant covers creating and replacing its children.
 const SAVE_FOLDER_MODE: u32 = 1 | 2;
 
+/// Result of an asynchronous folder-authorization dialog started by [`authorize_write`].
+pub enum AuthOutcome {
+    Authorized(PathBuf),
+    Cancelled(PathBuf),
+    Failed(String),
+}
+
 pub struct Grants {
     directory: PathBuf,
     uris: Mutex<BTreeMap<String, u32>>,
     writable: Mutex<Vec<PathBuf>>,
+    pending_auth: Mutex<BTreeSet<PathBuf>>,
+    auth_tx: Mutex<Option<mpsc::Sender<AuthOutcome>>>,
+    repaint: Mutex<Option<egui::Context>>,
 }
 
 impl Grants {
     pub fn new(directory: PathBuf) -> Self {
-        Self { writable: Mutex::new(vec![directory.clone()]), directory, uris: Mutex::new(BTreeMap::new()) }
+        Self {
+            writable: Mutex::new(vec![directory.clone()]),
+            directory,
+            uris: Mutex::new(BTreeMap::new()),
+            pending_auth: Mutex::new(BTreeSet::new()),
+            auth_tx: Mutex::new(None),
+            repaint: Mutex::new(None),
+        }
+    }
+
+    /// Deliver asynchronous save-authorization results to the host via `try_recv` and wake egui.
+    pub fn attach_ui(&self, tx: mpsc::Sender<AuthOutcome>, ctx: egui::Context) {
+        *self.auth_tx.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        *self.repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some(ctx);
     }
 
     /// Called on the startup worker, before recent files can be opened.
@@ -126,25 +150,6 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     read_limited(Path::new(path), 512 * 1024 * 1024)
 }
 
-/// As in PhotoCraft, a bridge future can be awaited by a save worker without a runtime.
-pub fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
-    struct Unpark(std::thread::Thread);
-    impl std::task::Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
-    let mut context = std::task::Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return value;
-        }
-        std::thread::park();
-    }
-}
-
 pub type Errors = Arc<Mutex<Vec<String>>>;
 
 pub fn report(errors: &Errors, error: String) {
@@ -156,7 +161,7 @@ pub fn report(errors: &Errors, error: String) {
     }
 }
 
-pub fn authorize(ability: &OpenHarmonyApp, grants: &Grants, path: &str) -> Result<(), String> {
+pub fn authorize(ability: &OpenHarmonyApp, grants: &Arc<Grants>, path: &str) -> Result<(), String> {
     authorize_write(ability, grants, Path::new(path))
 }
 
@@ -177,6 +182,36 @@ pub(super) fn read_picked(path: &Path) -> Result<Vec<u8>, String> {
 pub(super) fn write_picked(path: &Path, bytes: &[u8]) -> Result<(), String> {
     vectorcraft_format::write_atomic(path, bytes).map_err(|e| e.to_string())
 }
-pub(super) fn authorize_write(ability: &OpenHarmonyApp, grants: &Grants, path: &Path) -> Result<(), String> {
-    if block_on(grants.authorize_save(ability, path))? { Ok(()) } else { Err("Save cancelled".into()) }
+/// Non-blocking save authorization: returns `Ok(())` when the folder is already writable,
+/// otherwise spawns the OS folder picker once per parent folder and reports its outcome through
+/// [`Grants::attach_ui`] (polled with `try_recv` + `request_repaint`).
+pub(super) fn authorize_write(ability: &OpenHarmonyApp, grants: &Arc<Grants>, path: &Path) -> Result<(), String> {
+    if grants.can_save(path) {
+        return Ok(());
+    }
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = target.parent().ok_or("The save path has no containing folder")?.to_path_buf();
+    let should_spawn = grants.pending_auth.lock().unwrap_or_else(PoisonError::into_inner).insert(parent.clone());
+    if should_spawn {
+        let ability = ability.clone();
+        let grants = Arc::clone(grants);
+        let target_path = path.to_path_buf();
+        let key = parent.clone();
+        task::spawn(async move {
+            let outcome = match grants.authorize_save(&ability, &target_path).await {
+                Ok(true) => AuthOutcome::Authorized(key.clone()),
+                Ok(false) => AuthOutcome::Cancelled(key.clone()),
+                Err(error) => AuthOutcome::Failed(error),
+            };
+            grants.pending_auth.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+            if let Some(tx) = grants.auth_tx.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                let _ = tx.send(outcome);
+            }
+            let ctx = grants.repaint.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+        });
+    }
+    Err(format!("Allow access to {} in the dialog, then save again", parent.display()))
 }

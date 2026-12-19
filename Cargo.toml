@@ -12,24 +12,24 @@ publish = false
 
 [workspace.dependencies]
 zaoyu-ohos-common = { path = "crates/zaoyu-ohos-common" }
-photocraft-engine = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
-photocraft-ui-egui = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
-photocraft-doc = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
-photocraft-raster = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
+photocraft-engine = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
+photocraft-ui-egui = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
+photocraft-doc = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
+photocraft-raster = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
 craft-pixrune = { package = "craft", git = "https://github.com/storytold/craft-libs", rev = "a7fb3c3cd8e88628bf9edaf9ec07fb38c66b210e", default-features = false }
 craft-cms = { git = "https://github.com/storytold/craft-libs", rev = "a7fb3c3cd8e88628bf9edaf9ec07fb38c66b210e" }
 craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "a7fb3c3cd8e88628bf9edaf9ec07fb38c66b210e" }
-photocraft-io = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
-photocraft-format = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
-photocraft-automation = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "d9afdb0900603ce28beb11ad048039d473feadec" }
+photocraft-io = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
+photocraft-format = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
+photocraft-automation = { git = "https://github.com/harmony-contrib/photocraft.git", rev = "0ebccf6c87f515ae63afc6ab5db94e43e319fa73" }
 pdfcraft-engine = { git = "https://github.com/harmony-contrib/pdfcraft.git", rev = "c50cf4374632ad0a405db637d99d5c773a32cdc8" }
 pdfcraft-ui-egui = { git = "https://github.com/harmony-contrib/pdfcraft.git", rev = "c50cf4374632ad0a405db637d99d5c773a32cdc8" }
 filmcraft-engine = { git = "https://github.com/harmony-contrib/filmcraft.git", rev = "e6cbed4d8217b1b767e9be36783a0c3f3b7b7a26" }
 filmcraft-ui-egui = { git = "https://github.com/harmony-contrib/filmcraft.git", rev = "e6cbed4d8217b1b767e9be36783a0c3f3b7b7a26", default-features = false }
 filmcraft-text = { git = "https://github.com/harmony-contrib/filmcraft.git", rev = "e6cbed4d8217b1b767e9be36783a0c3f3b7b7a26" }
 filmcraft-format = { git = "https://github.com/harmony-contrib/filmcraft.git", rev = "e6cbed4d8217b1b767e9be36783a0c3f3b7b7a26" }
-gridcraft-engine = { git = "https://github.com/harmony-contrib/gridcraft.git", rev = "6bec1f67544098deb07c892184cc5d0162ea3a8c" }
-gridcraft-ui-egui = { git = "https://github.com/harmony-contrib/gridcraft.git", rev = "6bec1f67544098deb07c892184cc5d0162ea3a8c" }
+gridcraft-engine = { git = "https://github.com/harmony-contrib/gridcraft.git", rev = "50c0997174cc1ffd3ee881447b36891d79bc079d" }
+gridcraft-ui-egui = { git = "https://github.com/harmony-contrib/gridcraft.git", rev = "50c0997174cc1ffd3ee881447b36891d79bc079d" }
 effectcraft-automation = { git = "https://github.com/harmony-contrib/effectcraft.git", rev = "7d11d7c42443aa36701d382c5e6c25d6cb8eef78" }
 effectcraft-engine = { git = "https://github.com/harmony-contrib/effectcraft.git", rev = "7d11d7c42443aa36701d382c5e6c25d6cb8eef78" }
 effectcraft-ui-egui = { git = "https://github.com/harmony-contrib/effectcraft.git", rev = "7d11d7c42443aa36701d382c5e6c25d6cb8eef78", default-features = false }
@@ -37,30 +37,30 @@ effectcraft-host = { git = "https://github.com/harmony-contrib/effectcraft.git",
 designcraft-engine = { git = "https://github.com/harmony-contrib/designcraft.git", rev = "657bae40c90c6a926f7427d5fceb225f52fb347a" }
 designcraft-ui-egui = { git = "https://github.com/harmony-contrib/designcraft.git", rev = "657bae40c90c6a926f7427d5fceb225f52fb347a", default-features = false }
 designcraft-fonts = { git = "https://github.com/harmony-contrib/designcraft.git", rev = "657bae40c90c6a926f7427d5fceb225f52fb347a" }
-lightcraft-engine = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "0ed245882cb54b1aaf6f42f601b5dc568992f22e" }
-lightcraft-ui-egui = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "0ed245882cb54b1aaf6f42f601b5dc568992f22e", default-features = false }
-lightcraft-raster = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "0ed245882cb54b1aaf6f42f601b5dc568992f22e" }
-lightcraft-codecs = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "0ed245882cb54b1aaf6f42f601b5dc568992f22e" }
+lightcraft-engine = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "38885fb15b792fa147477aed50e809818acf7d8f" }
+lightcraft-ui-egui = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "38885fb15b792fa147477aed50e809818acf7d8f", default-features = false }
+lightcraft-raster = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "38885fb15b792fa147477aed50e809818acf7d8f" }
+lightcraft-codecs = { git = "https://github.com/harmony-contrib/lightcraft.git", rev = "38885fb15b792fa147477aed50e809818acf7d8f" }
 figcraft-engine = { git = "https://github.com/harmony-contrib/figcraft.git", rev = "90d3d2c13a5edb2f21bb4e2436b57c67f0f382bf" }
 figcraft-ui-egui = { git = "https://github.com/harmony-contrib/figcraft.git", rev = "90d3d2c13a5edb2f21bb4e2436b57c67f0f382bf", default-features = false }
 figcraft-text = { git = "https://github.com/harmony-contrib/figcraft.git", rev = "90d3d2c13a5edb2f21bb4e2436b57c67f0f382bf" }
-texturecraft-engine = { git = "https://github.com/harmony-contrib/texturecraft.git", rev = "2260d0509fc4aac5230c10e7f21d7970780ac364" }
-texturecraft-ui-egui = { git = "https://github.com/harmony-contrib/texturecraft.git", rev = "2260d0509fc4aac5230c10e7f21d7970780ac364", default-features = false }
-materialcraft-engine = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "49b410b9e6b24fb4d4ea59afa27d86454e3b89aa" }
-materialcraft-ui-egui = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "49b410b9e6b24fb4d4ea59afa27d86454e3b89aa", default-features = false }
-wordcraft-engine = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "9fb40d31f2240fbabb9644b78cc0b96ef2e64be8" }
-wordcraft-ui-egui = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "9fb40d31f2240fbabb9644b78cc0b96ef2e64be8", default-features = false }
+texturecraft-engine = { git = "https://github.com/harmony-contrib/texturecraft.git", rev = "66e33e1c2334b2f89be295c33ad06cf8aa556227" }
+texturecraft-ui-egui = { git = "https://github.com/harmony-contrib/texturecraft.git", rev = "66e33e1c2334b2f89be295c33ad06cf8aa556227", default-features = false }
+materialcraft-engine = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "0f662b8141f0306a7c5f7e58358995d739fd6f25" }
+materialcraft-ui-egui = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "0f662b8141f0306a7c5f7e58358995d739fd6f25", default-features = false }
+wordcraft-engine = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "fad9b5cca3c9c08d1909c0434390c2d61ff4ad35" }
+wordcraft-ui-egui = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "fad9b5cca3c9c08d1909c0434390c2d61ff4ad35", default-features = false }
 craft-quilrune = { package = "craft", git = "https://github.com/storytold/craft-libs", rev = "0a15c60d5aee340c9430ced36af7c23fba9d1920", default-features = false }
-wordcraft-doc = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "9fb40d31f2240fbabb9644b78cc0b96ef2e64be8" }
-wordcraft-fonts = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "9fb40d31f2240fbabb9644b78cc0b96ef2e64be8" }
-soundcraft-engine = { git = "https://github.com/harmony-contrib/soundcraft.git", rev = "5af5fccc00d6ea7d0ef4ebb34b8bbd4946622ca9" }
-soundcraft-ui-egui = { git = "https://github.com/harmony-contrib/soundcraft.git", rev = "5af5fccc00d6ea7d0ef4ebb34b8bbd4946622ca9", default-features = false }
+wordcraft-doc = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "fad9b5cca3c9c08d1909c0434390c2d61ff4ad35" }
+wordcraft-fonts = { git = "https://github.com/harmony-contrib/wordcraft.git", rev = "fad9b5cca3c9c08d1909c0434390c2d61ff4ad35" }
+soundcraft-engine = { git = "https://github.com/harmony-contrib/soundcraft.git", rev = "a0d47919614158fe5f46978c78e2fe0fdc57fe4f" }
+soundcraft-ui-egui = { git = "https://github.com/harmony-contrib/soundcraft.git", rev = "a0d47919614158fe5f46978c78e2fe0fdc57fe4f", default-features = false }
 deckcraft-engine = { git = "https://github.com/harmony-contrib/deckcraft.git", rev = "29a71f26fbb0cfeb7455b3d4ffffde313ae1798e" }
 deckcraft-ui-egui = { git = "https://github.com/harmony-contrib/deckcraft.git", rev = "29a71f26fbb0cfeb7455b3d4ffffde313ae1798e", default-features = false }
 deckcraft-fonts = { git = "https://github.com/harmony-contrib/deckcraft.git", rev = "29a71f26fbb0cfeb7455b3d4ffffde313ae1798e" }
-cadcraft-engine = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "5f8df95bc81481cee7a2e3bf59da42cd8eecc00b" }
-cadcraft-ui-egui = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "5f8df95bc81481cee7a2e3bf59da42cd8eecc00b", default-features = false }
-cadcraft-io = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "5f8df95bc81481cee7a2e3bf59da42cd8eecc00b" }
+cadcraft-engine = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a" }
+cadcraft-ui-egui = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a", default-features = false }
+cadcraft-io = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a" }
 craft-anything-engine = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
 craft-anything-ui-egui = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd", default-features = false }
 craft-anything-ai = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
@@ -68,19 +68,19 @@ craft-anything-setup = { git = "https://github.com/harmony-contrib/craft-anythin
 artcraft_native = { git = "https://github.com/harmony-contrib/artcraft.git", rev = "0d91dd2ab1aa4bf3ccd2eac1b6199921bf2dc1e0", default-features = false }
 loopcraft-engine = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546" }
 loopcraft-ui-egui = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546", default-features = false }
-anicraft = { git = "https://github.com/harmony-contrib/anicraft.git", rev = "6a0768dc53596a9c22f745437afce8eda6ebb850", default-features = false, features = ["gpu-stage"] }
+anicraft = { git = "https://github.com/harmony-contrib/anicraft.git", rev = "63e246cdecad1337f37f5cbc641ee072397e00b2", default-features = false, features = ["gpu-stage"] }
 stencilcraft = { git = "https://github.com/harmony-contrib/stencilcraft.git", rev = "9acbb36fb0c66128c48dd610236bfb4289d72d03", default-features = false }
 stencilcraft-ui-egui = { git = "https://github.com/harmony-contrib/stencilcraft.git", rev = "9acbb36fb0c66128c48dd610236bfb4289d72d03" }
-fontcraft = { git = "https://github.com/harmony-contrib/fontcraft.git", rev = "a258ff5236aedfc39b291a003e5bb5f823a491dc", default-features = false }
+fontcraft = { git = "https://github.com/harmony-contrib/fontcraft.git", rev = "f1a3a37326b505fc5aa87ce456e43640c5dfe886", default-features = false }
 serde = { version = "1", features = ["derive"] }
 png = "0.18"
 sys-locale = "0.3"
 image = { version = "0.25", default-features = false }
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "0be123b5f29cd203a2beba10277c8c539ce528b4" }
-vectorcraft-engine = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "744251cf42e52670a9807fcdf9a3ee1f753e9738", default-features = false }
-vectorcraft-ui-egui = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "744251cf42e52670a9807fcdf9a3ee1f753e9738" }
-vectorcraft-text = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "744251cf42e52670a9807fcdf9a3ee1f753e9738", default-features = false }
-vectorcraft-format = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "744251cf42e52670a9807fcdf9a3ee1f753e9738" }
+vectorcraft-engine = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "b07b56b9ddb1693f23bb41169c7b0edad491b454", default-features = false }
+vectorcraft-ui-egui = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "b07b56b9ddb1693f23bb41169c7b0edad491b454" }
+vectorcraft-text = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "b07b56b9ddb1693f23bb41169c7b0edad491b454", default-features = false }
+vectorcraft-format = { git = "https://github.com/harmony-contrib/vectorcraft.git", rev = "b07b56b9ddb1693f23bb41169c7b0edad491b454" }
 egui_extras = { version = "0.37", default-features = false, features = ["image", "svg"] }
 egui = "0.37"
 eframe = { version = "0.37", default-features = false }
@@ -162,15 +162,15 @@ linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c
 vello_common = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
 vello_cpu = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
 skrifa = { git = "https://github.com/storytold/craft-libs", rev = "c7008e7c756da46299cfc27e5bc9910425405f97" }
-ecolor = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-emath = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-epaint = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-epaint_default_fonts = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui-winit = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui-wgpu = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui_glow = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui_extras = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-eframe = { git = "https://github.com/richerfu/egui.git", rev = "8e1e7095cc88de6fa6bb08b8c779c336c2d57a60" }
-egui-phosphor = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "49b410b9e6b24fb4d4ea59afa27d86454e3b89aa" }
-winit = { git = "https://github.com/richerfu/winit.git", rev = "5ba4ffa1a8c3fd8190a4f18209111e2860706757" }
+ecolor = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+emath = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+epaint = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+epaint_default_fonts = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui-winit = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui-wgpu = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui_glow = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui_extras = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+eframe = { git = "https://github.com/richerfu/egui.git", rev = "2b78ed0ff02c52b42a193a9fc56737e10eeb0454" }
+egui-phosphor = { git = "https://github.com/harmony-contrib/materialcraft.git", rev = "0f662b8141f0306a7c5f7e58358995d739fd6f25" }
+winit = { git = "https://github.com/richerfu/winit.git", rev = "cc71353218eb3f35abc809c088f59c59cc18c038" }

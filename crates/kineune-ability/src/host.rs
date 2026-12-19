@@ -5,7 +5,12 @@ use anicraft::{AnicraftApp, Branding, ClipboardImage, FileDialogAnswer, FileDial
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Instant,
 };
 use winit::platform::ohos::{
     events::PlatformEvent,
@@ -13,7 +18,7 @@ use winit::platform::ohos::{
     task,
 };
 use zaoyu_ohos_common::{
-    clipboard::ClipboardHelper,
+    clipboard::{READY_TTL, png_from_content, read_content_async},
     config::SystemTheme,
     grants::{Grants, save_filters, with_dir},
 };
@@ -43,8 +48,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     }
     let dialog_ability = ability.clone();
     let url_ability = ability.clone();
-    let clip_text = ClipboardHelper::new(ability.clone());
-    let clip_image = ClipboardHelper::new(ability.clone());
+    let clip_ability = ability.clone();
     let events = winit::platform::ohos::events::subscribe();
 
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
@@ -66,12 +70,16 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Kineune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let clipboard = Pasteboard::new(clip_ability, cc.egui_ctx.clone());
+            let clip_text = clipboard.clone();
+            let clip_image = clipboard.clone();
             let services = Services {
                 branding: Some(Branding {
                     name: "Kineune",
@@ -80,18 +88,8 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 }),
                 data_dir: Some(directory.clone()),
                 file_dialog: Some(file_dialog_service(dialog_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
-                clipboard_text: Some(Box::new(move || clip_text.read_text_blocking())),
-                clipboard_image: Some(Box::new(move || {
-                    let png = clip_image.read_image_png_blocking()?;
-                    let icon = eframe::icon_data::from_png_bytes(&png).ok()?;
-                    let expected = usize::try_from(u64::from(icon.width) * u64::from(icon.height) * 4).ok()?;
-                    (icon.width > 0
-                        && icon.height > 0
-                        && icon.width <= MAX_CLIPBOARD_IMAGE_SIDE
-                        && icon.height <= MAX_CLIPBOARD_IMAGE_SIDE
-                        && icon.rgba.len() == expected)
-                        .then_some(ClipboardImage { width: icon.width, height: icon.height, rgba: icon.rgba })
-                })),
+                clipboard_text: Some(Box::new(move || clip_text.read_text())),
+                clipboard_image: Some(Box::new(move || clip_image.read_image())),
                 open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
                 open_file: None,
                 at_exit: Some(Box::new(|| log::logger().flush())),
@@ -100,9 +98,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             let mut app = AnicraftApp::new_with_services(cc, session, services);
             app.set_system_dark_mode(&cc.egui_ctx, system_dark);
             app.set_system_locale(&cc.egui_ctx, system_cfg.language.as_deref());
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             log::info!("Kineune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, grants, events }))
+            Ok(Box::new(App { app, clipboard, grants, events }))
         }),
     )
     .map_err(|error| format!("Kineune event loop failed: {error}"))
@@ -187,14 +185,128 @@ fn install_logger() {
     );
 }
 
+#[derive(Default)]
+struct PasteboardState {
+    ready: Option<(Instant, Option<ClipboardImage>, Option<String>)>,
+}
+
+struct PasteboardInner {
+    ability: OpenHarmonyApp,
+    ctx: egui::Context,
+    state: Mutex<PasteboardState>,
+    in_flight: AtomicBool,
+    arrived: AtomicBool,
+}
+
+impl PasteboardInner {
+    fn state(&self) -> std::sync::MutexGuard<'_, PasteboardState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn finish_error(&self, error: String) {
+        log::warn!("OHOS pasteboard read failed: {error}");
+        self.in_flight.store(false, Ordering::Release);
+        self.ctx.request_repaint();
+    }
+}
+
+#[derive(Clone)]
+struct Pasteboard {
+    inner: Arc<PasteboardInner>,
+}
+
+impl Pasteboard {
+    fn new(ability: OpenHarmonyApp, ctx: egui::Context) -> Self {
+        Self {
+            inner: Arc::new(PasteboardInner {
+                ability,
+                ctx,
+                state: Mutex::new(PasteboardState::default()),
+                in_flight: AtomicBool::new(false),
+                arrived: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    fn read_text(&self) -> Option<String> {
+        // AniCraft calls `clipboard_text` (to check for its own copy note) and then
+        // `clipboard_image` inside `paste_from_system`. Start one deduplicated async read on a
+        // miss; when an external image arrives, the host calls `AnicraftApp::paste_image` directly
+        // so internal artwork is never pasted a second time.
+        self.request();
+        None
+    }
+
+    fn read_image(&self) -> Option<ClipboardImage> {
+        self.request();
+        None
+    }
+
+    fn invalidate(&self) {
+        self.inner.state().ready = None;
+    }
+
+    fn request(&self) {
+        if self.inner.in_flight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let inner = Arc::clone(&self.inner);
+        task::spawn(async move {
+            let content = match read_content_async(&inner.ability).await {
+                Ok(content) => content,
+                Err(error) => {
+                    inner.finish_error(error);
+                    return;
+                }
+            };
+            let decode_inner = Arc::clone(&inner);
+            let spawned = std::thread::Builder::new().name("kineune-clip-decode".into()).spawn(move || {
+                let image = png_from_content(&content).and_then(|png| decode_clipboard_image(&png));
+                let mut state = decode_inner.state();
+                state.ready = Some((Instant::now(), image, content.text));
+                decode_inner.arrived.store(true, Ordering::Release);
+                drop(state);
+                decode_inner.in_flight.store(false, Ordering::Release);
+                decode_inner.ctx.request_repaint();
+            });
+            if let Err(error) = spawned {
+                inner.finish_error(format!("Could not decode pasteboard image: {error}"));
+            }
+        });
+    }
+
+    fn take_arrived(&self) -> Option<(Option<ClipboardImage>, Option<String>)> {
+        if !self.inner.arrived.swap(false, Ordering::AcqRel) {
+            return None;
+        }
+        let (at, image, text) = self.inner.state().ready.take()?;
+        (at.elapsed() <= READY_TTL).then_some((image, text))
+    }
+}
+
+fn decode_clipboard_image(png: &[u8]) -> Option<ClipboardImage> {
+    let icon = eframe::icon_data::from_png_bytes(png).ok()?;
+    let expected = usize::try_from(u64::from(icon.width) * u64::from(icon.height) * 4).ok()?;
+    (icon.width > 0
+        && icon.height > 0
+        && icon.width <= MAX_CLIPBOARD_IMAGE_SIDE
+        && icon.height <= MAX_CLIPBOARD_IMAGE_SIDE
+        && icon.rgba.len() == expected)
+        .then_some(ClipboardImage { width: icon.width, height: icon.height, rgba: icon.rgba })
+}
+
 struct App {
     app: AnicraftApp,
+    clipboard: Pasteboard,
     grants: Arc<Grants>,
     events: mpsc::Receiver<PlatformEvent>,
 }
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if raw.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut)) {
+            self.clipboard.invalidate();
+        }
         self.app.raw_input_hook(ctx, raw);
     }
 
@@ -202,6 +314,17 @@ impl eframe::App for App {
         let opened = zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants);
         if !opened.is_empty() {
             self.app.open_files(opened);
+        }
+        // Seamless paste replay contract: AniCraft calls `clipboard_text` then `clipboard_image`
+        // only from `paste_from_system` (`edit.paste` / `edit.paste_in_place` / swallowed Cmd+V).
+        // Frame 1 falls through to internal clipboard artwork when empty; on arrival we only call
+        // the public `paste_image` API when the pasteboard holds a picture that is not AniCraft's
+        // own copy marker, so internal artwork is never pasted twice.
+        if let Some((Some(image), text)) = self.clipboard.take_arrived() {
+            let own = !self.app.s.clipboard.is_empty() && text.as_deref().is_some_and(|t| t == "Copied from AniCraft");
+            if !own {
+                self.app.paste_image(&image);
+            }
         }
         self.app.logic(ctx, frame);
     }

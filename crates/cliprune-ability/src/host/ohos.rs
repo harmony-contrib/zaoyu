@@ -16,6 +16,8 @@ use std::{
 use winit::platform::ohos::{events::PlatformEvent, plugins::files::FilesExt as _};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../branding/cliprune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../entries/cliprune/src/main/resources/base/media/start_window_icon.png");
+const SPLASH_BG: egui::Color32 = egui::Color32::from_rgb(0xC5, 0x77, 0x38);
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -62,7 +64,13 @@ fn install_logger() -> Option<&'static crate::host::logging::AppLogger> {
     Some(&logger.0)
 }
 
-fn hooks(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Context, errors: &mpsc::Sender<String>) -> HostHooks {
+fn hooks(
+    ability: &OpenHarmonyApp,
+    grants: &Arc<files::Grants>,
+    clipboard: &clipboard::MediaClipboard,
+    ctx: &egui::Context,
+    errors: &mpsc::Sender<String>,
+) -> HostHooks {
     let (url_app, url_ctx, url_errors) = (ability.clone(), ctx.clone(), errors.clone());
     let (path_app, path_ctx, path_errors) = (ability.clone(), ctx.clone(), errors.clone());
     let language_app = ability.clone();
@@ -104,7 +112,7 @@ fn hooks(ability: &OpenHarmonyApp, grants: &Arc<files::Grants>, ctx: &egui::Cont
             );
             Ok(())
         })),
-        clipboard_media: Some(clipboard::service(ability.clone(), Arc::clone(grants), ctx.clone(), errors.clone())),
+        clipboard_media: Some(clipboard.hook()),
         cursor_screen_position: Some(Box::new(|| {
             let (x, y) = winit::platform::ohos::drag_drop::last_position()?;
             let valid = |value: f64| value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX);
@@ -159,12 +167,46 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     filmcraft_ui_egui::crash::install(Some(logs));
     craft_font_catalog_cliprune::Catalog::global().set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     craft_font_catalog_cliprune::Catalog::global().scan_in_background();
-    // FilmCraft's text engine also needs these families for titles and captions.
-    filmcraft_text::fonts::add_source(&filmcraft_text::fonts::DirectorySource { dirs: vec![PathBuf::from("/system/fonts")] });
+    // Share the error channel and repaint slot with background startup workers so neither font
+    // scanning nor saved URI grant reactivation blocks before `eframe::run_native`.
+    let (error_tx, errors) = mpsc::channel();
+    let repaint_slot: Arc<std::sync::Mutex<Option<egui::Context>>> = Arc::new(std::sync::Mutex::new(None));
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    let startup_error = grants.restore().err();
+    {
+        let grants = Arc::clone(&grants);
+        let bg_error_tx = error_tx.clone();
+        let repaint_slot = Arc::clone(&repaint_slot);
+        let spawned = std::thread::Builder::new().name("cliprune-grants".into()).spawn(move || {
+            if let Err(error) = grants.restore() {
+                log::warn!("Could not restore saved file grants: {error}");
+                let _ = bg_error_tx.send(error);
+            }
+            if let Some(ctx) = repaint_slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+                ctx.request_repaint();
+            }
+        });
+        if let Err(error) = spawned {
+            let message = format!("Could not start saved file grant restore: {error}");
+            log::warn!("{message}");
+            let _ = error_tx.send(message);
+        }
+    }
+    // FilmCraft's text engine also needs these families for titles and captions.
+    {
+        let repaint_slot = Arc::clone(&repaint_slot);
+        if let Err(error) = std::thread::Builder::new().name("cliprune-fonts".into()).spawn(move || {
+            filmcraft_text::fonts::add_source(&filmcraft_text::fonts::DirectorySource { dirs: vec![PathBuf::from("/system/fonts")] });
+            if let Some(ctx) = repaint_slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+                ctx.request_repaint();
+            }
+        }) {
+            log::warn!("Could not start Cliprune system font registration: {error}");
+        }
+    }
     // Subscribe before creating the surface so the launch Want is retained.
     let events = winit::platform::ohos::events::subscribe();
+    // Align the Frame 1 splash motif with HarmonyOS's launch window and `EditorHostSurface`.
+    zaoyu_ohos_common::splash::track_window(&ability);
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
         egui::ViewportBuilder::default()
             .with_title("Cliprune")
@@ -184,77 +226,160 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Cliprune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
-            filmcraft_ui_egui::framework::install(&cc.egui_ctx, "com.richerfu.cliprune")
-                .map_err(|error| format!("Could not install the Cliprune UI: {error}"))?;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
-            filmcraft_ui_egui::install_ime_reset_callbacks(&cc.egui_ctx);
-            let mut session = Session::default();
-            let mut config = AutosaveConfig::new(&directory);
-            config.local_offset = local_offset;
-            let persistence_error =
-                session.start_autosave(config).err().map(|error| format!("Auto-save and recovery unavailable: {error}"));
-            if session.prefs.general.at_startup == "openMostRecent" {
-                if let Some(path) = session.prefs.general.recent_projects.iter().find(|path| std::path::Path::new(path).is_file()).cloned()
-                    && let Err(error) = session.execute("file.open", serde_json::json!({"path": path}))
+            *repaint_slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cc.egui_ctx.clone());
+            // Present the launch-matched splash as Frame 1 and run session creation, demo project
+            // load, UI framework install and `set_wgpu` on Frame 2 so cold launch never hits
+            // HarmonyOS `APP_START_SLOW`.
+            let render_state = cc.wgpu_render_state.clone();
+            let create = move |ctx: &egui::Context| -> Result<OhosApp, String> {
+                filmcraft_ui_egui::framework::install(ctx, "com.richerfu.cliprune")
+                    .map_err(|error| format!("Could not install the Cliprune UI: {error}"))?;
+                zaoyu_ohos_common::fonts::install_cjk_fonts_async(ctx.clone());
+                filmcraft_ui_egui::install_ime_reset_callbacks(ctx);
+                let mut session = Session::default();
+                let mut config = AutosaveConfig::new(&directory);
+                config.local_offset = local_offset;
+                let persistence_error =
+                    session.start_autosave(config).err().map(|error| format!("Auto-save and recovery unavailable: {error}"));
+                if session.prefs.general.at_startup == "openMostRecent" {
+                    if let Some(path) =
+                        session.prefs.general.recent_projects.iter().find(|path| std::path::Path::new(path).is_file()).cloned()
+                        && let Err(error) = session.execute("file.open", serde_json::json!({"path": path}))
+                    {
+                        log::warn!("Cannot reopen recent project: {error}");
+                    }
+                } else if session.prefs.general.at_startup != "emptyProject"
+                    && let Err(error) = session.execute("file.openDemoProject", serde_json::json!({}))
                 {
-                    log::warn!("Cannot reopen recent project: {error}");
+                    log::warn!("Cannot open demo project: {error}");
                 }
-            } else if session.prefs.general.at_startup != "emptyProject"
-                && let Err(error) = session.execute("file.openDemoProject", serde_json::json!({}))
-            {
-                log::warn!("Cannot open demo project: {error}");
-            }
-            let mut app = FilmcraftApp::new(session);
-            // FilmCraft defaults the export folder to the OS home, which is not writable in the
-            // HarmonyOS sandbox (and often does not exist): exports then fail silently. Use a
-            // writable folder inside the app's data directory unless the saved one works.
-            let exports = directory.join("exports");
-            let _ = std::fs::create_dir_all(&exports);
-            if !writable_dir(&app.ui.export.location) {
-                app.ui.export.location = exports.to_string_lossy().into_owned();
-            }
-            // Quick Export keeps a full file path; a stale one from the unwritable home must go too.
-            let quick = app.ui.export.quick_path.trim().to_owned();
-            let quick_dir = if quick.ends_with(['/', '\\']) {
-                quick.clone()
-            } else {
-                std::path::Path::new(&quick).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default()
+                let mut app = FilmcraftApp::new(session);
+                // FilmCraft defaults the export folder to the OS home, which is not writable in the
+                // HarmonyOS sandbox (and often does not exist): exports then fail silently. Use a
+                // writable folder inside the app's data directory unless the saved one works.
+                let exports = directory.join("exports");
+                let _ = std::fs::create_dir_all(&exports);
+                if !writable_dir(&app.ui.export.location) {
+                    app.ui.export.location = exports.to_string_lossy().into_owned();
+                }
+                // Quick Export keeps a full file path; a stale one from the unwritable home must go too.
+                let quick = app.ui.export.quick_path.trim().to_owned();
+                let quick_dir = if quick.ends_with(['/', '\\']) {
+                    quick.clone()
+                } else {
+                    std::path::Path::new(&quick).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default()
+                };
+                if quick.is_empty() || !writable_dir(&quick_dir) {
+                    app.ui.export.quick_path = format!("{}/", exports.to_string_lossy());
+                }
+                log::info!("Cliprune export folder: {}", app.ui.export.location);
+                let clipboard = clipboard::MediaClipboard::new(ability.clone(), Arc::clone(&grants), ctx.clone(), error_tx.clone());
+                clipboard.probe();
+                app.hooks = hooks(&ability, &grants, &clipboard, ctx, &error_tx);
+                if let Some(error) = persistence_error {
+                    app.ui.status = error;
+                }
+                if let Some(state) = render_state
+                    && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()
+                {
+                    app.set_wgpu(state);
+                }
+                log::info!("Cliprune OpenHarmony editor ready");
+                Ok(OhosApp {
+                    app,
+                    grants,
+                    clipboard,
+                    events,
+                    errors,
+                    error_tx,
+                    failure: None,
+                    reported_jobs: Default::default(),
+                    pending_paste: None,
+                    saw_copy_input: false,
+                    last_paste_insert: false,
+                })
             };
-            if quick.is_empty() || !writable_dir(&quick_dir) {
-                app.ui.export.quick_path = format!("{}/", exports.to_string_lossy());
-            }
-            log::info!("Cliprune export folder: {}", app.ui.export.location);
-            let (error_tx, errors) = mpsc::channel();
-            app.hooks = hooks(&ability, &grants, &cc.egui_ctx, &error_tx);
-            if let Some(error) = persistence_error.or(startup_error) {
-                app.ui.status = error;
-            }
-            if let Some(state) = cc.wgpu_render_state.clone()
-                && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()
-            {
-                app.set_wgpu(state);
-            }
-            log::info!("Cliprune OpenHarmony editor ready");
-            Ok(Box::new(OhosApp { app, grants, events, errors, error_tx, failure: None, reported_jobs: Default::default() }))
+            Ok(Box::new(StartupApp { create: Some(Box::new(create)), app: None, splash_painted: false, init_error: None }))
         }),
     )
     .map_err(|error| error.to_string())
 }
 
+type CreateApp = Box<dyn FnOnce(&egui::Context) -> Result<OhosApp, String>>;
+
+struct StartupApp {
+    create: Option<CreateApp>,
+    app: Option<OhosApp>,
+    splash_painted: bool,
+    init_error: Option<String>,
+}
+
+impl eframe::App for StartupApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(app) = &mut self.app {
+            app.raw_input_hook(ctx, input);
+        }
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.app.is_none()
+            && self.splash_painted
+            && let Some(create) = self.create.take()
+        {
+            match create(ctx) {
+                Ok(app) => {
+                    self.app = Some(app);
+                    ctx.request_repaint();
+                }
+                Err(error) => {
+                    log::error!("{error}");
+                    self.init_error = Some(error);
+                }
+            }
+        }
+        if let Some(app) = &mut self.app {
+            app.logic(ctx, frame);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(app) = &mut self.app {
+            app.ui(ui, frame);
+        } else {
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "cliprune", SPLASH_BG, self.init_error.as_deref());
+            if !self.splash_painted {
+                self.splash_painted = true;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    fn on_exit(&mut self) {
+        if let Some(app) = &mut self.app {
+            app.on_exit();
+        }
+    }
+}
+
 struct OhosApp {
     app: FilmcraftApp,
     grants: Arc<files::Grants>,
+    clipboard: clipboard::MediaClipboard,
     events: mpsc::Receiver<PlatformEvent>,
     errors: mpsc::Receiver<String>,
     error_tx: mpsc::Sender<String>,
     failure: Option<String>,
     reported_jobs: std::collections::VecDeque<u64>,
+    pending_paste: Option<(bool, filmcraft_ui_egui::dock::PanelKind)>,
+    saw_copy_input: bool,
+    last_paste_insert: bool,
 }
 
 impl OhosApp {
@@ -296,6 +421,47 @@ impl OhosApp {
             }
         }
         self.report_jobs();
+        // Seamless paste replay contract: FilmCraft calls `clipboard_media` only from
+        // `edit.paste`/`edit.pasteInsert` (Timeline/Project) and from Copy's
+        // `remember_stale_clipboard_media`. Copy calls are suppressed in `after_pass`, so any
+        // arrived read belongs to `pending_paste` and is replayed via `menus::invoke` with the
+        // fetched media (or `None`, so internal clips still paste) held in `replay`.
+        if let Some(media) = self.clipboard.take_arrived() {
+            if let Some((insert, focused)) = self.pending_paste.take()
+                && matches!(self.app.ui.focused, filmcraft_ui_egui::dock::PanelKind::Timeline | filmcraft_ui_egui::dock::PanelKind::Project)
+                && self.app.ui.focused == focused
+            {
+                let command = if insert { "edit.pasteInsert" } else { "edit.paste" };
+                self.clipboard.begin_replay(media);
+                let result = filmcraft_ui_egui::menus::invoke(&mut self.app, ctx, command, serde_json::json!({}));
+                self.clipboard.end_replay();
+                if let Err(error) = result {
+                    self.app.ui.status = error;
+                }
+            }
+        } else if self.pending_paste.is_some() && !self.clipboard.is_reading() {
+            self.pending_paste = None;
+        }
+    }
+
+    fn after_pass(&mut self, ctx: &egui::Context, rev_before: u64) {
+        if !self.clipboard.take_called() {
+            return;
+        }
+        let was_copy =
+            self.saw_copy_input || ctx.output(|output| output.commands.iter().any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(_))));
+        if was_copy {
+            // Never read the pasteboard (or trigger a READ_PASTEBOARD prompt) on Copy/Cut.
+            self.clipboard.invalidate();
+            return;
+        }
+        let focused = self.app.ui.focused;
+        if matches!(focused, filmcraft_ui_egui::dock::PanelKind::Timeline | filmcraft_ui_egui::dock::PanelKind::Project)
+            && self.app.session.revision == rev_before
+        {
+            self.pending_paste = Some((self.last_paste_insert, focused));
+            self.clipboard.request();
+        }
     }
 
     /// FilmCraft keeps a finished job's error in `job.result` but only shows it for preview
@@ -333,20 +499,68 @@ impl OhosApp {
 
 impl eframe::App for OhosApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        self.guarded(|host| host.app.raw_input_hook(ctx, input));
+        self.guarded(|host| {
+            host.clipboard.end_replay();
+            host.saw_copy_input = false;
+            let mut hold_paste = false;
+            let media_focused =
+                matches!(host.app.ui.focused, filmcraft_ui_egui::dock::PanelKind::Timeline | filmcraft_ui_egui::dock::PanelKind::Project);
+            let should_hold = !ctx.text_edit_focused()
+                && media_focused
+                && host.clipboard.has_media_hint()
+                && !host.app.session.state.clipboard.is_empty();
+            let shift_held = ctx.input(|state| state.modifiers.shift);
+            for event in &input.events {
+                match event {
+                    egui::Event::WindowFocused(true) => host.clipboard.probe(),
+                    egui::Event::Copy | egui::Event::Cut => {
+                        host.saw_copy_input = true;
+                        host.clipboard.invalidate();
+                    }
+                    egui::Event::Paste(_) => {
+                        host.last_paste_insert = shift_held;
+                        if should_hold {
+                            hold_paste = true;
+                        }
+                    }
+                    egui::Event::Key { key: egui::Key::V, pressed: true, modifiers, .. } if modifiers.command => {
+                        host.last_paste_insert = modifiers.shift || shift_held;
+                        if should_hold {
+                            hold_paste = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if hold_paste {
+                input.events.retain(|event| {
+                    !matches!(event, egui::Event::Paste(_))
+                        && !matches!(event, egui::Event::Key { key: egui::Key::V, modifiers, .. } if modifiers.command)
+                });
+                host.pending_paste = Some((host.last_paste_insert, host.app.ui.focused));
+                host.clipboard.request();
+            }
+            host.app.raw_input_hook(ctx, input);
+        });
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.guarded(|host| {
             host.poll(ctx);
+            let rev_before = host.app.session.revision;
             host.app.logic(ctx, frame);
+            host.after_pass(ctx, rev_before);
         });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.guarded(|host| {
-            host.poll(ui.ctx());
+            let ctx = ui.ctx().clone();
+            host.poll(&ctx);
+            let rev_before = host.app.session.revision;
             host.app.ui(ui, frame);
+            host.after_pass(&ctx, rev_before);
+            host.saw_copy_input = false;
         });
         if let Some(error) = self.failure.clone() {
             egui::Window::new("Cliprune error").collapsible(false).show(ui.ctx(), |ui| {

@@ -28,6 +28,7 @@ struct Index {
   @State query: string = '';
   @State selectedCategory: string = '全部';
   @State viewMode: 'grid' | 'table' = 'grid';
+  private lastLaunchAt: number = 0;
 
   private metaFor(id: string): SuiteMeta {
     return SUITE_META.find((item: SuiteMeta) => item.id === id) ?? DEFAULT_META;
@@ -64,6 +65,11 @@ struct Index {
   }
 
   private openEditor(app: AppItem): void {
+    const now = Date.now();
+    if (now - this.lastLaunchAt < 500) {
+      return;
+    }
+    this.lastLaunchAt = now;
     this.message = '';
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     context.startAbility({

@@ -118,6 +118,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     options.stencil_buffer = 8;
     eframe::run_native(
@@ -126,7 +127,7 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
             cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             let services = cadcraft_ui_egui::Services {
                 file_dialog: Some(crate::host::files::file_dialog_service(pick_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 branding: Some(cadcraft_ui_egui::Branding {

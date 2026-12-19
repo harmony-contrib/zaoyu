@@ -31,10 +31,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     std::fs::create_dir_all(&directory).map_err(|error| format!("Cannot create Glyphune data directory: {error}"))?;
 
     let grants = Arc::new(files::Grants::new(directory.clone()));
-    if let Err(error) = grants.restore_async("glyphune-grants") {
-        log::warn!("Could not start background grant restore; restoring inline: {error}");
-        grants.restore();
-    }
+    grants.restore_in_background("glyphune-grants");
     let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     let file_ability = ability.clone();
     let clip_ability = ability.clone();
@@ -79,7 +76,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 app_id: Some("com.richerfu.glyphune"),
                 data_dir: Some(directory.clone()),
                 files: Some(Arc::new(picker::Picker::new(file_ability, Arc::clone(&grants), cc.egui_ctx.clone()))),
-                clipboard: Some(Clipboard::new(clipboard::OhosClipboard::new(clip_ability))),
+                clipboard: Some(Clipboard::new(clipboard::OhosClipboard::new(clip_ability, cc.egui_ctx.clone()))),
                 open_url: Some(Arc::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
                 revealer: None,
                 initial_language: system_cfg.language.clone(),
@@ -87,9 +84,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             };
             let app = FontCraft::install_and_new(&cc.egui_ctx, services)
                 .map_err(|error| Box::<dyn std::error::Error + Send + Sync>::from(error.to_string()))?;
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            // FontCraft registers its own HarmonyOS system font fallback (`HarmonyFonts`) on OHOS.
             log::info!("Glyphune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, grants, events, pending_drops: Vec::new() }))
+            Ok(Box::new(App { app, grants, events, pending_drops: Vec::new(), saw_close_requested: false }))
         }),
     )
     .map_err(|error| format!("Glyphune event loop failed: {error}"))
@@ -121,6 +118,8 @@ struct App {
     grants: Arc<files::Grants>,
     events: mpsc::Receiver<PlatformEvent>,
     pending_drops: Vec<PathBuf>,
+    /// True once `FontCraft::logic` ran with a root close request (`embed::logic` already invokes `close_requested`).
+    saw_close_requested: bool,
 }
 
 impl eframe::App for App {
@@ -141,6 +140,9 @@ impl eframe::App for App {
         for path in self.pending_drops.drain(..) {
             self.app.open_file(path);
         }
+        if ctx.input(|input| input.viewport().close_requested()) {
+            self.saw_close_requested = true;
+        }
         self.app.logic(ctx);
     }
 
@@ -150,7 +152,10 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
-        let _ = self.app.close_requested();
+        // `FontCraft::logic` already calls `close_requested()` via `embed::logic` on viewport close.
+        if !self.saw_close_requested {
+            let _ = self.app.close_requested();
+        }
         log::logger().flush();
     }
 }

@@ -1,6 +1,6 @@
 //! Vecrune startup and editor lifecycle.
 
-use super::{files, logging, picker::Picker, screen, services};
+use super::{clipboard, files, logging, picker::Picker, screen, services};
 use craft::{
     host::{AppInfo, target::ShellInfo},
     ui::{InstallSpec, shell::embed},
@@ -41,18 +41,25 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let catalog = craft_font_catalog_vecrune::Catalog::global();
     catalog.set_app_dirs(vec![PathBuf::from("/system/fonts")]);
     catalog.scan_in_background();
-    for (_, bytes) in zaoyu_ohos_common::fonts::load_priority_cjk_bytes() {
-        vectorcraft_text::FontDb::global().add_font(bytes);
+    // Load priority CJK fonts off the UI thread so startup never waits on /system/fonts I/O.
+    if let Err(error) = std::thread::Builder::new().name("vectorcraft-cjk-fonts".into()).spawn(|| {
+        for font in zaoyu_ohos_common::fonts::load_priority_cjk_bytes() {
+            vectorcraft_text::FontDb::global().add_font(font.bytes.to_vec());
+        }
+        vectorcraft_text::FontDb::global().scan_in_background();
+    }) {
+        log::warn!("Could not start background CJK font registration: {error}");
     }
-    vectorcraft_text::FontDb::global().scan_in_background();
     let grants = Arc::new(files::Grants::new(directory.clone()));
     let (ready_tx, ready) = mpsc::channel();
     let restore = Arc::clone(&grants);
+    let restore_dir = directory.clone();
     std::thread::Builder::new()
         .name("vectorcraft-grants".into())
         .spawn(move || {
             restore.restore();
-            let _ = ready_tx.send(());
+            let prefs = read_saved_prefs(&restore_dir);
+            let _ = ready_tx.send(prefs);
         })
         .map_err(|e| e.to_string())?;
 
@@ -81,10 +88,13 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
             "Vecrune",
             options,
             Box::new(move |cc| {
+                clipboard::mark_ui_thread();
                 cc.egui_ctx.set_embed_viewports(true);
                 let ctx = &cc.egui_ctx;
                 let errors = files::Errors::default();
-                let mut app = VectorcraftApp::new(Session::new(), services::build(&ability, &grants, &directory, &errors));
+                let (auth_tx, auth_rx) = mpsc::channel();
+                grants.attach_ui(auth_tx, ctx.clone());
+                let mut app = VectorcraftApp::new(Session::new(), services::build(&ability, &grants, &directory, &errors, ctx));
                 let (sampler, picker) = screen::service(cc.winit_window().cloned(), cc.egui_ctx.clone());
                 app.services.screen_color = Some(sampler);
                 let framework =
@@ -104,13 +114,14 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                             ctx.request_repaint();
                         })
                     });
-                let mut host = Host {
+                let host = Host {
                     #[cfg(feature = "ohos-control")]
                     control: None,
                     app,
                     directory,
                     events,
                     grants,
+                    auth_rx,
                     picker,
                     errors,
                     saved_ui: Vec::new(),
@@ -118,12 +129,12 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     last_save: Instant::now(),
                     keep_ui: false,
                 };
-                host.restore();
                 let fonts = vectorcraft_ui_egui::configure_ui_fonts(ctx, host.app.ui_language(), None);
                 embed::install(ctx, spec, &fonts)?;
-                zaoyu_ohos_common::fonts::install_cjk_fallback(ctx);
+                zaoyu_ohos_common::fonts::install_cjk_fonts_async(ctx.clone());
                 egui_extras::install_image_loaders(ctx);
                 framework.clone().install(ctx);
+                let mut host = host;
                 host.app.host = Arc::new(framework);
                 host.app.adopt_context(ctx);
                 #[cfg(feature = "ohos-control")]
@@ -144,9 +155,43 @@ pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// Wait for background file-grant restoration without blocking the first painted frame.
+/// Saved preferences read on the startup worker so the creator never blocks on disk I/O.
+struct RestoredPrefs {
+    ui: Option<UiState>,
+    engine_prefs: Option<serde_json::Value>,
+    keep_ui: bool,
+}
+
+fn read_saved_prefs(directory: &std::path::Path) -> RestoredPrefs {
+    let mut keep_ui = false;
+    let mut ui = None;
+    if let Ok(bytes) = files::read_limited(&directory.join("ui.json"), 16 * 1024 * 1024) {
+        let read = UiState::read_preferences(&bytes);
+        if read.as_ref().is_none_or(|read| !read.intact || read.converted) {
+            // Keep an unreadable/newer layout before writing this version's preferences.
+            if let Err(error) = vectorcraft_format::write_atomic(&directory.join("ui.before-migration.json"), &bytes) {
+                keep_ui = true;
+                log::warn!("Could not keep the previous UI preferences: {error}");
+            }
+        }
+        if let Some(read) = read {
+            ui = Some(read.ui.sanitized());
+        }
+    }
+    let engine_prefs =
+        files::read_limited(&directory.join("prefs.json"), 16 * 1024 * 1024).ok().and_then(|bytes| match serde_json::from_slice(&bytes) {
+            Ok(prefs) => Some(prefs),
+            Err(error) => {
+                log::warn!("Could not read engine preferences: {error}");
+                None
+            }
+        });
+    RestoredPrefs { ui, engine_prefs, keep_ui }
+}
+
+/// Wait for background file-grant and preference restoration without blocking the first painted frame.
 struct StartupHost {
-    ready: Receiver<()>,
+    ready: Receiver<RestoredPrefs>,
     host: Host,
     restored: bool,
 }
@@ -155,7 +200,14 @@ impl eframe::App for StartupHost {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.restored {
             match self.ready.try_recv() {
-                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => self.restored = true,
+                Ok(prefs) => {
+                    self.host.apply_restored(prefs);
+                    self.restored = true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    vectorcraft_ui_egui::prefs_dialog::restore(&mut self.host.app);
+                    self.restored = true;
+                }
                 Err(mpsc::TryRecvError::Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(50));
                     return;
@@ -191,6 +243,7 @@ struct Host {
     directory: PathBuf,
     events: Receiver<PlatformEvent>,
     grants: Arc<files::Grants>,
+    auth_rx: Receiver<files::AuthOutcome>,
     picker: screen::Picker,
     errors: files::Errors,
     saved_ui: Vec<u8>,
@@ -200,26 +253,13 @@ struct Host {
 }
 
 impl Host {
-    fn restore(&mut self) {
-        let path = self.directory.join("ui.json");
-        if let Ok(bytes) = files::read_limited(&path, 16 * 1024 * 1024) {
-            let read = UiState::read_preferences(&bytes);
-            if read.as_ref().is_none_or(|read| !read.intact || read.converted) {
-                // Keep an unreadable/newer layout before writing this version's preferences.
-                if let Err(error) = vectorcraft_format::write_atomic(&self.directory.join("ui.before-migration.json"), &bytes) {
-                    self.keep_ui = true;
-                    log::warn!("Could not keep the previous UI preferences: {error}");
-                }
-            }
-            if let Some(read) = read {
-                self.app.ui = read.ui.sanitized();
-            }
+    fn apply_restored(&mut self, prefs: RestoredPrefs) {
+        self.keep_ui = prefs.keep_ui;
+        if let Some(ui) = prefs.ui {
+            self.app.ui = ui;
         }
-        if let Ok(bytes) = files::read_limited(&self.directory.join("prefs.json"), 16 * 1024 * 1024) {
-            match serde_json::from_slice(&bytes) {
-                Ok(prefs) => self.app.ui.engine_prefs = prefs,
-                Err(error) => log::warn!("Could not read engine preferences: {error}"),
-            }
+        if let Some(engine_prefs) = prefs.engine_prefs {
+            self.app.ui.engine_prefs = engine_prefs;
         }
         vectorcraft_ui_egui::prefs_dialog::restore(&mut self.app);
     }
@@ -256,6 +296,19 @@ impl eframe::App for Host {
                     && let Some(path) = files::resolve_want(&self.grants, &uri)
                     && let Err(error) = vectorcraft_ui_egui::io::open_reporting(&mut self.app, &path.to_string_lossy())
                 {
+                    files::report(&self.errors, error);
+                }
+            }
+        }
+        for outcome in self.auth_rx.try_iter() {
+            match outcome {
+                files::AuthOutcome::Authorized(folder) => {
+                    self.app.status(format!("Access granted to {}; save again", folder.display()));
+                }
+                files::AuthOutcome::Cancelled(folder) => {
+                    self.app.status(format!("Save cancelled for {}", folder.display()));
+                }
+                files::AuthOutcome::Failed(error) => {
                     files::report(&self.errors, error);
                 }
             }

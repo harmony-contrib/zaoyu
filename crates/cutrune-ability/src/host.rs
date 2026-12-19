@@ -4,7 +4,7 @@
 use openharmony_ability::OpenHarmonyApp;
 use std::{
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
 };
 use stencilcraft::{Branding, ClipboardHooks, FileDialogAnswer, FileDialogRequest, FileFilter, Services, StencilApp};
 use winit::platform::ohos::{
@@ -13,7 +13,7 @@ use winit::platform::ohos::{
     task,
 };
 use zaoyu_ohos_common::{
-    clipboard::ClipboardHelper,
+    clipboard::{AsyncClipboard, ReadRequest},
     config::SystemTheme,
     grants::{Grants, save_filters},
 };
@@ -38,8 +38,7 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let system_cfg = zaoyu_ohos_common::config::read_system_config(&ability);
     let dialog_ability = ability.clone();
     let url_ability = ability.clone();
-    let clip_read = ClipboardHelper::new(ability.clone());
-    let clip_write = ClipboardHelper::new(ability.clone());
+    let clip_ability = ability.clone();
     let events = winit::platform::ohos::events::subscribe();
 
     let viewport = zaoyu_ohos_common::icon::apply_window_icon(
@@ -61,12 +60,18 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+    zaoyu_ohos_common::fonts::preload_cjk_fonts();
     zaoyu_ohos_common::gpu::configure_native_options(&mut options);
     eframe::run_native(
         "Cutrune",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_embed_viewports(true);
+            let clipboard = AsyncClipboard::new(clip_ability).with_repaint(cc.egui_ctx.clone());
+            let clip_replay: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let clip_read = clipboard.clone();
+            let clip_write = clipboard.clone();
+            let replay_read = Arc::clone(&clip_replay);
             let services = Services {
                 branding: Some(Branding {
                     name: "Cutrune",
@@ -76,8 +81,17 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                 data_dir: Some(directory.clone()),
                 file_dialog: Some(file_dialog_service(dialog_ability, Arc::clone(&grants), cc.egui_ctx.clone())),
                 clipboard: Some(ClipboardHooks {
-                    get_text: Box::new(move || clip_read.read_text_blocking()),
-                    set_text: Box::new(move |text| clip_write.write_text(text.to_owned())),
+                    get_text: Box::new(move || {
+                        if let Some(text) = replay_read.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                            return Some(text.clone());
+                        }
+                        let _ = clip_read.text();
+                        None
+                    }),
+                    set_text: Box::new(move |text| {
+                        clip_write.invalidate();
+                        clip_write.writer().write_text(text.to_owned());
+                    }),
                 }),
                 open_url: Some(Box::new(move |url| zaoyu_ohos_common::url::open_url(&url_ability, url))),
                 at_exit: Some(Box::new(|| log::logger().flush())),
@@ -100,9 +114,9 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     app.sync_language(&cc.egui_ctx);
                 }
             }
-            zaoyu_ohos_common::fonts::install_cjk_fallback(&cc.egui_ctx);
+            zaoyu_ohos_common::fonts::install_cjk_fonts_async(cc.egui_ctx.clone());
             log::info!("Cutrune {} OpenHarmony workbench ready", env!("CARGO_PKG_VERSION"));
-            Ok(Box::new(App { app, grants, events }))
+            Ok(Box::new(App { app, clipboard, clip_replay, grants, events, last_paste_shift: false }))
         }),
     )
     .map_err(|error| format!("Cutrune event loop failed: {error}"))
@@ -186,8 +200,11 @@ fn install_logger() {
 
 struct App {
     app: StencilApp,
+    clipboard: AsyncClipboard,
+    clip_replay: Arc<Mutex<Option<String>>>,
     grants: Arc<Grants>,
     events: mpsc::Receiver<PlatformEvent>,
+    last_paste_shift: bool,
 }
 
 impl eframe::App for App {
@@ -200,6 +217,45 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        *self.clip_replay.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let shift_held = ctx.input(|state| state.modifiers.shift);
+        for event in &raw.events {
+            match event {
+                egui::Event::Copy | egui::Event::Cut => self.clipboard.invalidate(),
+                egui::Event::Paste(_) => self.last_paste_shift = shift_held,
+                egui::Event::Key { key: egui::Key::V, pressed: true, modifiers, .. } if modifiers.command => {
+                    self.last_paste_shift = modifiers.shift || shift_held;
+                }
+                _ => {}
+            }
+        }
+        // Seamless paste replay contract: StencilCraft calls `get_text` only when internal
+        // `ClipboardPaste` fails (to import SVG text) or when `text_session` receives an empty
+        // `Event::Paste("")`. On arrival, text sessions receive `Event::Paste(text)` directly;
+        // canvas pastes replay Cmd(+Shift)+V with the SVG text held in `clip_replay`.
+        if self.clipboard.take_arrived()
+            && let Some(text) = self.clipboard.snapshot(ReadRequest::Content).and_then(|snapshot| snapshot.text())
+        {
+            if self.app.text_session.is_some() {
+                raw.events.push(egui::Event::Paste(text));
+            } else if text.trim_start().starts_with('<') && text.contains("<svg") {
+                *self.clip_replay.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+                if self.last_paste_shift {
+                    let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+                    for pressed in [true, false] {
+                        raw.events.push(egui::Event::Key {
+                            key: egui::Key::V,
+                            physical_key: Some(egui::Key::V),
+                            pressed,
+                            repeat: false,
+                            modifiers,
+                        });
+                    }
+                } else {
+                    zaoyu_ohos_common::clipboard::inject_paste_shortcut(raw);
+                }
+            }
+        }
         self.app.raw_input_hook(ctx, raw);
     }
 
@@ -216,5 +272,6 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
+        *self.clip_replay.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
