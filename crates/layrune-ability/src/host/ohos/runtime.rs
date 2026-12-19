@@ -13,6 +13,7 @@ use std::{
 use winit::platform::ohos::{events::PlatformEvent, task};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/layrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/layrune/src/main/resources/base/media/start_window_icon.png");
 
 struct OhosLogger(crate::host::logging::AppLogger);
 
@@ -339,15 +340,7 @@ impl eframe::App for StartupApp {
                 app.ui(ui, frame);
             }
         } else {
-            zaoyu_ohos_common::splash::paint_startup_splash(
-                ui,
-                ICON_PNG,
-                "Layrune",
-                "DesignCraft · 造隅版式",
-                egui::Color32::from_rgb(0x62, 0x70, 0x8C),
-                "Restoring file access & fonts…",
-                false,
-            );
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "layrune", egui::Color32::from_rgb(0x62, 0x70, 0x8C), None);
         }
     }
 

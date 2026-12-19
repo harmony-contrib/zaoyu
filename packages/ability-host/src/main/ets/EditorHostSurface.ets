@@ -28,38 +28,24 @@ export function handleEditorBackPress(
 export struct EditorHostSurface {
   @Prop moduleName: string = '';
   @Prop splashIcon?: Resource = undefined;
-  @Prop splashBrand?: Resource = undefined;
+  @Prop splashBackground: ResourceColor = '#111316';
   @Prop windowId: number = MAIN_WINDOW_ID;
   @StorageProp('bridgeSessionId') bridgeSessionId: string = '';
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      // Seamless studio handoff backdrop behind DefaultXComponent while wgpu presents its first frame.
-      Stack({ alignContent: Alignment.Bottom }) {
-        Column() {
-          if (this.splashIcon !== undefined) {
-            Image(this.splashIcon)
-              .width(128)
-              .height(128)
-              .objectFit(ImageFit.Contain)
-          }
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-
-        if (this.splashBrand !== undefined) {
-          Image(this.splashBrand)
-            .width(240)
-            .height(48)
+      // Seamless full-bleed brand-color handoff backdrop behind DefaultXComponent while wgpu presents its first frame.
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.splashIcon !== undefined) {
+          Image(this.splashIcon)
+            .width(300)
+            .height(300)
             .objectFit(ImageFit.Contain)
-            .margin({ bottom: 44 })
         }
       }
       .width('100%')
       .height('100%')
-      .backgroundColor('#111316')
+      .backgroundColor(this.splashBackground)
       .hitTestBehavior(HitTestMode.None)
 
       if (this.moduleName !== '') {
@@ -75,7 +61,7 @@ export struct EditorHostSurface {
     .width('100%')
     .height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .backgroundColor('#111316')
+    .backgroundColor(this.splashBackground)
     .onKeyPreIme((event: KeyEvent): boolean => {
       try {
         const win = window.findWindow(this.getUIContext().getWindowName());

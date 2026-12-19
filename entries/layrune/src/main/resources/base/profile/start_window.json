@@ -1,9 +1,6 @@
 {
   "startWindowBackgroundColor": "$color:start_window_background",
-  "startWindowBackgroundImage": "$media:start_window_bg",
-  "startWindowBackgroundImageFit": "Cover",
-  "startWindowAppIcon": "$media:start_window_icon",
-  "startWindowBrandingImage": "$media:start_window_brand",
+  "startWindowIllustration": "$media:start_window_icon",
   "startWindowType": "REQUIRED_SHOW",
   "startWindowColorModeType": "FOLLOW_APPLICATION"
 }

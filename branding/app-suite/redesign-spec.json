@@ -402,12 +402,12 @@
       "assetEdition": 8,
       "theme": "中国神话异兽",
       "framing": {
-        "scale": 0.96,
-        "x": 0,
-        "y": 0
+        "scale": 1.25,
+        "x": 4,
+        "y": -3.5
       },
       "features": "独足 · 无角 · 扬尾",
-      "composition": "完整呈现夔首、独足与上扬卷尾，留出圆角安全边距。"
+      "composition": "放大构图对齐全套神兽体量，完整保留夔首、鬣毛与独足，卷尾外弧轻触右侧边缘。"
     },
     {
       "product": "kineune",
@@ -423,12 +423,12 @@
       "assetEdition": 8,
       "theme": "中国神话异兽",
       "framing": {
-        "scale": 0.90,
-        "x": 0,
-        "y": 0.5
+        "scale": 1.32,
+        "x": -5,
+        "y": -2
       },
       "features": "羽冠 · 振翼 · 双飘尾",
-      "composition": "保留飞羽与双飘尾流畅轨迹，适当缩放使翅尖与尾梢安放于圆角安全区内。"
+      "composition": "呼应毕方构图，左翼羽尖自然出画，完整保留青鸾首冠与双条眼斑飘尾。"
     },
     {
       "product": "cutrune",
@@ -444,12 +444,12 @@
       "assetEdition": 8,
       "theme": "中国神话异兽",
       "framing": {
-        "scale": 0.94,
-        "x": 1,
-        "y": 0
+        "scale": 1.26,
+        "x": 5,
+        "y": -1
       },
       "features": "白虎纹 · 长尾 · 坐姿",
-      "composition": "完整呈现驺吾利落条纹与舒展长尾，居中留出均衡边距。"
+      "composition": "对齐白泽与狰的体量，完整保留虎首、四足与高拱尾尖，长尾外弧轻触右侧边缘。"
     },
     {
       "product": "glyphune",
@@ -465,12 +465,12 @@
       "assetEdition": 8,
       "theme": "Office 功能图形",
       "framing": {
-        "scale": 1.0,
+        "scale": 1.02,
         "x": 0.5,
         "y": 0
       },
       "features": "Aa · 字格基线 · 活字卡片",
-      "composition": "Office 保持完整活字字样卡片与舒适留白。"
+      "composition": "Office 保持完整活字字样卡片与舒适留白，卡片高度与体量对齐阅编与文档图标。"
     }
   ],
   "approvedPreview": "08-craft-suite-preview",

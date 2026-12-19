@@ -315,6 +315,7 @@ class Project:
         inputs.extend((ROOT / "crates").glob("**/*.rs"))
         inputs.extend((ROOT / "crates").glob("**/Cargo.toml"))
         inputs.extend((ROOT / "branding").glob("*.png"))
+        inputs.extend((ROOT / "entries").glob("*/src/main/resources/base/media/start_window_icon.png"))
         inputs.extend(path for path in (ROOT / "rust-toolchain", ROOT / "rust-toolchain.toml", ROOT / "tools/project.py") if path.is_file())
         digest = hashlib.sha256()
         for path in sorted(inputs):

@@ -354,6 +354,65 @@ class PackageVerificationTests(unittest.TestCase):
         catalog.write_text(json.dumps(data))
         self.assertNotEqual(before, project.Project("release", 2).native_provenance("nolto"))
 
+    def test_native_provenance_tracks_start_window_icon(self):
+        icon = self.root / "entries/editor/src/main/resources/base/media/start_window_icon.png"
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_bytes(b"splash-v1")
+        before = self.runner.native_provenance("editor")
+        icon.write_bytes(b"splash-v2")
+        self.assertNotEqual(before, self.runner.native_provenance("editor"))
+
+
+class SuiteBrandingAssetsTests(unittest.TestCase):
+    """Verify all 22 integrated entries follow the $media:app_icon and full-bleed splash spec."""
+
+    def test_entries_align_icon_spec_and_full_color_launch_screen(self):
+        repo = Path(__file__).resolve().parents[1]
+        catalog = json.loads((repo / "config/apps.json").read_text())["apps"]
+        spec = {a["product"]: a for a in json.loads((repo / "branding/app-suite/redesign-spec.json").read_text())["apps"]}
+        names = {a["product_slug"]: a for a in json.loads((repo / "branding/app-suite/names.json").read_text())["apps"]}
+        self.assertEqual(set(spec), {a["id"] for a in catalog})
+        self.assertEqual(set(names), set(spec))
+
+        obsolete_media = (
+            "layered_image.json",
+            "icon_bg.png",
+            "icon_fg.png",
+            "start_window_bg.png",
+            "start_window_brand.png",
+        )
+        for app in catalog:
+            pid = app["id"]
+            design = spec[pid]
+            self.assertEqual(names[pid]["framing"], design["framing"], f"names.json framing out of sync for {pid}")
+
+            entry_main = repo / app["entry"] / "src/main"
+            module = json.loads((entry_main / "module.json5").read_text())
+            ability = module["module"]["abilities"][0]
+            self.assertEqual(ability["icon"], "$media:app_icon", pid)
+            self.assertEqual(ability["startWindow"], "$profile:start_window", pid)
+            self.assertEqual(ability["startWindowIcon"], "$media:start_window_icon", pid)
+            self.assertEqual(ability["startWindowBackground"], "$color:start_window_background", pid)
+
+            base_res = entry_main / "resources/base"
+            color_json = json.loads((base_res / "element/color.json").read_text())
+            colors = {item["name"]: item["value"] for item in color_json["color"]}
+            self.assertEqual(colors.get("start_window_background"), design["bg"], pid)
+
+            sw_json = json.loads((base_res / "profile/start_window.json").read_text())
+            self.assertEqual(sw_json["startWindowBackgroundColor"], "$color:start_window_background", pid)
+            self.assertEqual(sw_json["startWindowIllustration"], "$media:start_window_icon", pid)
+            self.assertEqual(sw_json["startWindowType"], "REQUIRED_SHOW", pid)
+            self.assertEqual(sw_json["startWindowColorModeType"], "FOLLOW_APPLICATION", pid)
+            for forbidden in ("startWindowBrandingImage", "startWindowBackgroundImage", "startWindowBackgroundImageFit", "startWindowAppIcon"):
+                self.assertNotIn(forbidden, sw_json, f"{pid} start_window.json must not set {forbidden}")
+
+            media_dir = base_res / "media"
+            self.assertTrue((media_dir / "app_icon.png").is_file(), pid)
+            self.assertTrue((media_dir / "start_window_icon.png").is_file(), pid)
+            for removed in obsolete_media:
+                self.assertFalse((media_dir / removed).exists(), f"{pid} still has obsolete media file {removed}")
+
 
 if __name__ == "__main__":
     unittest.main()

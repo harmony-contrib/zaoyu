@@ -10,6 +10,7 @@ use std::{
 };
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pagrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/pagrune/src/main/resources/base/media/start_window_icon.png");
 use winit::platform::ohos::{
     events::PlatformEvent, plugins::clipboard::ClipboardClient, plugins::permission::PermissionExt as _, task::CommandQueue,
 };
@@ -383,15 +384,7 @@ impl eframe::App for StartupApp {
         if self.restored {
             self.app.ui(ui, frame);
         } else {
-            zaoyu_ohos_common::splash::paint_startup_splash(
-                ui,
-                ICON_PNG,
-                "Pagrune",
-                "PdfCraft · 造隅阅编",
-                egui::Color32::from_rgb(0x9E, 0x39, 0x46),
-                "Restoring file access…",
-                false,
-            );
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "pagrune", egui::Color32::from_rgb(0x9E, 0x39, 0x46), None);
         }
     }
 
