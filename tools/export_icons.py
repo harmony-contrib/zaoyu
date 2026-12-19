@@ -2,7 +2,7 @@
 """Export the approved icon masters, sync runtime assets, and package the offline atlas.
 
 Requires Pillow. Artwork is created with imagegen; this script applies approved
-framing, resizes, generates HarmonyOS Studio launch screens & layered icons, and
+framing, resizes, generates full-bleed HarmonyOS launch screen motifs, and
 packages the masters. Run: python3 tools/export_icons.py
 """
 
@@ -17,51 +17,29 @@ from pathlib import Path
 import shutil
 import zipfile
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageMath
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "branding/app-suite"
 OUT = ROOT / "dist/branding"
 SIZES = (1024, 512, 256, 128)
 
-STUDIO_BG_HEX = "#111316"
-STUDIO_BG_RGB = (17, 19, 22)
-IVORY_RGB = (246, 237, 215)
-CAPTION_RGB = (142, 149, 160)
-LAYERED_SAFE_ZONE = 0.66
+SPLASH_MOTIF_SIZE = 640
+SPLASH_FILL_RATIO = 0.85
 
 START_WINDOW_PROFILE = {
     "startWindowBackgroundColor": "$color:start_window_background",
-    "startWindowBackgroundImage": "$media:start_window_bg",
-    "startWindowBackgroundImageFit": "Cover",
-    "startWindowAppIcon": "$media:start_window_icon",
-    "startWindowBrandingImage": "$media:start_window_brand",
+    "startWindowIllustration": "$media:start_window_icon",
     "startWindowType": "REQUIRED_SHOW",
     "startWindowColorModeType": "FOLLOW_APPLICATION",
 }
 
-START_WINDOW_COLOR = {
-    "color": [
-        {
-            "name": "start_window_background",
-            "value": STUDIO_BG_HEX,
-        }
-    ]
-}
-
-LAYERED_IMAGE_MANIFEST = {
-    "layered-image": {
-        "background": "$media:icon_bg",
-        "foreground": "$media:icon_fg",
-    }
-}
-
-# 4x4 Bayer threshold matrix normalized to [-0.5, +0.5) for smooth 8-bit gradients.
-BAYER_4X4 = (
-    (0, 8, 2, 10),
-    (12, 4, 14, 6),
-    (3, 11, 1, 9),
-    (15, 7, 13, 5),
+OBSOLETE_MEDIA_FILES = (
+    "layered_image.json",
+    "icon_bg.png",
+    "icon_fg.png",
+    "start_window_bg.png",
+    "start_window_brand.png",
 )
 
 
@@ -142,160 +120,295 @@ def framed_icon(source, size, design, *, pad_color=None):
     return source.resize((size, size), Image.Resampling.LANCZOS, box=(left, top, right, bottom))
 
 
-@lru_cache(maxsize=4)
-def _glow_and_dither_maps(size):
-    """Precompute float radial glow field and tiled 4x4 Bayer dither map."""
-    grid = 256
-    glow_small = Image.new("F", (grid, grid))
-    cx, cy = 0.50, 0.43
-    sigma_sq = 0.29 * 0.29
-    peak = 0.145
-    values = []
-    for py in range(grid):
-        ny = (py + 0.5) / grid
-        dy = ny - cy
-        dy2 = dy * dy
-        for px in range(grid):
-            nx = (px + 0.5) / grid
-            dx = nx - cx
-            d2 = dx * dx + dy2
-            r = math.sqrt(d2)
-            # Smoothly roll off to 0 near edges so corners match exact #111316.
-            if r >= 0.72:
-                w = 0.0
+def _quad_bezier(p0, p1, p2, steps=36):
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        u = 1.0 - t
+        pts.append((
+            u * u * p0[0] + 2.0 * u * t * p1[0] + t * t * p2[0],
+            u * u * p0[1] + 2.0 * u * t * p1[1] + t * t * p2[1],
+        ))
+    return pts
+
+
+def _complete_motrune_wingtips(source, sampled_bg):
+    """Complete the three feather tips of 06-motion.png that touch the master border.
+
+    The Edition 07 master itself remains byte-for-byte untouched; this extension
+    applies only when extracting the un-cropped splash screen illustration so no
+    straight canvas clip appears against the full-bleed background.
+    """
+    w, h = source.size
+    pad_t, pad_r = 40, 110
+    canvas = Image.new("RGB", (w + pad_r, h + pad_t), sampled_bg)
+    canvas.paste(source, (0, pad_t))
+
+    px0, py0 = 800, 0
+    pw, ph = (w + pad_r) - px0, 340
+    hi = canvas.crop((px0, py0, px0 + pw, py0 + ph)).resize((pw * 2, ph * 2), Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(hi)
+    ink = (18, 41, 63)
+    ivory = (252, 240, 211)
+
+    def pt(gx, gy):
+        return ((gx - px0) * 2.0, (gy + pad_t - py0) * 2.0)
+
+    def draw_feather(upper_curve, lower_curve, inner_upper=None, inner_lower=None):
+        outer = [pt(x, y) for x, y in upper_curve] + [pt(x, y) for x, y in reversed(lower_curve)]
+        draw.polygon(outer, fill=ink)
+        if inner_upper and inner_lower:
+            inner = [pt(x, y) for x, y in inner_upper] + [pt(x, y) for x, y in reversed(inner_lower)]
+            draw.polygon(inner, fill=ivory)
+
+    # Top rear-wing feather tip (master x=854..865 at y=0).
+    draw_feather(
+        _quad_bezier((853.8, 2.0), (859.0, -5.5), (863.0, -11.5), 24),
+        _quad_bezier((865.2, 2.0), (865.0, -4.5), (863.0, -11.5), 24),
+    )
+
+    # Upper right primary feather (master y=96..174 at x=1253).
+    f1_tip = (1330.0, 34.0)
+    f1_itip = (1314.0, 50.5)
+    draw_feather(
+        _quad_bezier((1246.0, 100.5), (1292.0, 69.0), f1_tip, 36),
+        _quad_bezier((1246.0, 180.0), (1306.0, 130.0), f1_tip, 36),
+        _quad_bezier((1248.0, 107.5), (1286.0, 81.0), f1_itip, 36),
+        _quad_bezier((1248.0, 171.0), (1294.0, 126.0), f1_itip, 36),
+    )
+
+    # Second right primary feather (master y=187..250 at x=1253).
+    f2_tip = (1319.0, 136.0)
+    f2_itip = (1303.0, 151.0)
+    draw_feather(
+        _quad_bezier((1246.0, 191.0), (1288.0, 166.0), f2_tip, 36),
+        _quad_bezier((1246.0, 255.0), (1296.0, 212.0), f2_tip, 36),
+        _quad_bezier((1248.0, 197.5), (1280.0, 177.0), f2_itip, 36),
+        _quad_bezier((1248.0, 246.5), (1286.0, 208.0), f2_itip, 36),
+    )
+
+    patch = hi.resize((pw, ph), Image.Resampling.LANCZOS)
+    canvas.paste(patch, (px0, py0))
+    # Restore original master interior pixels up to x=w-2, y>=pad_t+1 so the join is seamless.
+    canvas.paste(source.crop((0, 1, w - 1, h)), (0, pad_t + 1))
+    return canvas
+
+
+def make_start_window_icon(source, design, size=SPLASH_MOTIF_SIZE, fill_ratio=SPLASH_FILL_RATIO):
+    """Extract the complete un-cropped motif onto a transparent RGBA splash canvas.
+
+    Uses outer flood-fill (plus enclosed background pockets on mythical-beast masters)
+    and nearest-foreground color-projection alpha matting so dark ink outlines remain
+    solid and anti-aliased fringes composite over the brand color with zero halo.
+    """
+    brand_rgb = parse_hex_rgb(design["bg"])
+    sampled_bg = sample_master_bg(source, brand_rgb)
+    if design["product"] == "motrune":
+        source = _complete_motrune_wingtips(source, sampled_bg)
+    src = source.convert("RGB")
+    w, h = src.size
+    raw = src.tobytes()
+    bg_r, bg_g, bg_b = sampled_bg
+
+    # Keep background tolerance safely below the distance to dark ink #142B32
+    # (critical for deep teal/navy backgrounds like nodune #244D4A).
+    ink_dist = color_dist(sampled_bg, (20, 43, 50))
+    hard_bg = min(20.0, max(12.0, ink_dist * 0.34))
+    hard_bg_sq = hard_bg * hard_bg
+
+    visited = bytearray(w * h)
+    queue = deque()
+
+    def is_bg_pixel(idx):
+        off = idx * 3
+        dr = raw[off] - bg_r
+        dg = raw[off + 1] - bg_g
+        db = raw[off + 2] - bg_b
+        return (dr * dr + dg * dg + db * db) <= hard_bg_sq
+
+    for x in range(w):
+        for idx in (x, (h - 1) * w + x):
+            if not visited[idx] and is_bg_pixel(idx):
+                visited[idx] = 1
+                queue.append(idx)
+    for y in range(1, h - 1):
+        for idx in (y * w, y * w + (w - 1)):
+            if not visited[idx] and is_bg_pixel(idx):
+                visited[idx] = 1
+                queue.append(idx)
+
+    while queue:
+        idx = queue.popleft()
+        x = idx % w
+        y = idx // w
+        if x > 0:
+            n = idx - 1
+            if not visited[n] and is_bg_pixel(n):
+                visited[n] = 1
+                queue.append(n)
+        if x + 1 < w:
+            n = idx + 1
+            if not visited[n] and is_bg_pixel(n):
+                visited[n] = 1
+                queue.append(n)
+        if y > 0:
+            n = idx - w
+            if not visited[n] and is_bg_pixel(n):
+                visited[n] = 1
+                queue.append(n)
+        if y + 1 < h:
+            n = idx + w
+            if not visited[n] and is_bg_pixel(n):
+                visited[n] = 1
+                queue.append(n)
+
+    # Mythical-beast engravings use only parchment-ivory and dark ink, so any
+    # enclosed pocket matching the flat background (between limbs/tails) is background.
+    if design.get("theme") == "中国神话异兽":
+        interior_bg_sq = (hard_bg * 0.90) ** 2
+        for idx in range(w * h):
+            if not visited[idx]:
+                off = idx * 3
+                dr = raw[off] - bg_r
+                dg = raw[off + 1] - bg_g
+                db = raw[off + 2] - bg_b
+                if (dr * dr + dg * dg + db * db) <= interior_bg_sq:
+                    visited[idx] = 1
+
+    # Identify a 1-pixel fringe band (8-connected) bordering transparent pixels so thin
+    # 2-3px strokes (e.g. whiskers) retain solid core pixels while edges anti-alias cleanly.
+    fringe = bytearray(w * h)
+    for y in range(h):
+        row = y * w
+        y0 = max(0, y - 1)
+        y1 = min(h - 1, y + 1)
+        for x in range(w):
+            idx = row + x
+            if visited[idx]:
+                continue
+            x0 = max(0, x - 1)
+            x1 = min(w - 1, x + 1)
+            touches_bg = False
+            for ny in range(y0, y1 + 1):
+                nrow = ny * w
+                for nx in range(x0, x1 + 1):
+                    if visited[nrow + nx]:
+                        touches_bg = True
+                        break
+                if touches_bg:
+                    break
+            if touches_bg:
+                fringe[idx] = 1
+
+    ink_rgb = (20, 43, 50)
+    ivory_rgb = (246, 237, 215)
+    iv_x, iv_y, iv_z = ivory_rgb[0] - bg_r, ivory_rgb[1] - bg_g, ivory_rgb[2] - bg_b
+    iv_norm = math.sqrt(iv_x * iv_x + iv_y * iv_y + iv_z * iv_z) or 1.0
+    ik_x, ik_y, ik_z = ink_rgb[0] - bg_r, ink_rgb[1] - bg_g, ink_rgb[2] - bg_b
+    ik_norm = math.sqrt(ik_x * ik_x + ik_y * ik_y + ik_z * ik_z) or 1.0
+
+    out = bytearray(w * h * 4)
+    xmin, ymin, xmax, ymax = w, h, -1, -1
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            idx = row + x
+            if visited[idx]:
+                continue
+            off3 = idx * 3
+            off4 = idx * 4
+            r, g, b = raw[off3], raw[off3 + 1], raw[off3 + 2]
+            if fringe[idx]:
+                cx, cy, cz = r - bg_r, g - bg_g, b - bg_b
+                c_norm = math.sqrt(cx * cx + cy * cy + cz * cz)
+                best_f = None
+                best_d2 = 999
+                for rad in (1, 2, 3):
+                    ry0, ry1 = max(0, y - rad), min(h - 1, y + rad)
+                    rx0, rx1 = max(0, x - rad), min(w - 1, x + rad)
+                    for ny in range(ry0, ry1 + 1):
+                        nrow = ny * w
+                        for nx in range(rx0, rx1 + 1):
+                            nidx = nrow + nx
+                            if not visited[nidx] and not fringe[nidx]:
+                                d2 = (nx - x) ** 2 + (ny - y) ** 2
+                                if d2 < best_d2:
+                                    no = nidx * 3
+                                    cand = (raw[no], raw[no + 1], raw[no + 2])
+                                    vx, vy, vz = cand[0] - bg_r, cand[1] - bg_g, cand[2] - bg_b
+                                    if (cx * vx + cy * vy + cz * vz) > 0:
+                                        best_f = cand
+                                        best_d2 = d2
+                    if best_f is not None:
+                        break
+                if best_f is None:
+                    # Thin 1-2px un-outlined stroke (e.g. Yinglong's ivory whisker or Cutrune's dark whiskers):
+                    # pick whichever canonical engraving tone (ivory vs dark ink) aligns with (C - bg).
+                    iv_cos = (cx * iv_x + cy * iv_y + cz * iv_z) / (iv_norm * max(c_norm, 1.0))
+                    ik_cos = (cx * ik_x + cy * ik_y + cz * ik_z) / (ik_norm * max(c_norm, 1.0))
+                    best_f = ivory_rgb if iv_cos >= ik_cos else ink_rgb
+                fr, fg_, fb = best_f
+                vx, vy, vz = fr - bg_r, fg_ - bg_g, fb - bg_b
+                denom = vx * vx + vy * vy + vz * vz
+                if denom < 16:
+                    alpha = 1.0
+                else:
+                    alpha = max(0.0, min(1.0, (cx * vx + cy * vy + cz * vz) / denom))
+                if alpha <= 0.03:
+                    continue
+                out[off4] = fr
+                out[off4 + 1] = fg_
+                out[off4 + 2] = fb
+                out[off4 + 3] = int(round(alpha * 255.0))
             else:
-                t = max(0.0, min(1.0, (0.72 - r) / 0.24))
-                edge_fade = t * t * (3.0 - 2.0 * t)
-                w = peak * math.exp(-d2 / (2.0 * sigma_sq)) * edge_fade
-            values.append(w)
-    glow_small.putdata(values)
-    glow = glow_small.resize((size, size), Image.Resampling.BICUBIC)
+                out[off4] = r
+                out[off4 + 1] = g
+                out[off4 + 2] = b
+                out[off4 + 3] = 255
+            if x < xmin:
+                xmin = x
+            if x > xmax:
+                xmax = x
+            if y < ymin:
+                ymin = y
+            if y > ymax:
+                ymax = y
 
-    tile = Image.new("F", (4, 4))
-    tile.putdata([(BAYER_4X4[y][x] + 0.5) / 16.0 - 0.5 for y in range(4) for x in range(4)])
-    dither = Image.new("F", (size, size))
-    for ty in range(0, size, 4):
-        for tx in range(0, size, 4):
-            dither.paste(tile, (tx, ty))
-    return glow, dither
-
-
-def make_start_window_bg(bg_hex, size=1024):
-    """Generate a 1024x1024 studio obsidian background with subtle brand radial glow."""
-    glow, dither = _glow_and_dither_maps(size)
-    brand = parse_hex_rgb(bg_hex)
-    channels = []
-    for base_c, brand_c in zip(STUDIO_BG_RGB, brand):
-        delta = float(brand_c - base_c)
-        base_f = float(base_c)
-        ch = ImageMath.lambda_eval(
-            lambda args, b=base_f, d=delta: args["convert"](
-                args["min"](args["max"](b + d * args["glow"] + args["dither"], 0.0), 255.0),
-                "L",
-            ),
-            glow=glow,
-            dither=dither,
-        )
-        channels.append(ch)
-    return Image.merge("RGB", tuple(channels))
+    rgba = Image.frombytes("RGBA", (w, h), bytes(out))
+    pad = 2
+    crop_box = (max(0, xmin - pad), max(0, ymin - pad), min(w, xmax + 1 + pad), min(h, ymax + 1 + pad))
+    cropped = rgba.crop(crop_box)
+    cw, ch = cropped.size
+    target_max = int(round(size * fill_ratio))
+    scale = target_max / max(cw, ch)
+    nw = max(1, int(round(cw * scale)))
+    nh = max(1, int(round(ch * scale)))
+    resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(resized, ((size - nw) // 2, (size - nh) // 2))
+    return canvas
 
 
-@lru_cache(maxsize=8)
-def _squircle_geometry(size=288, emblem=212, scale=4, center_y=140):
-    """Build 4x-supersampled continuous-curvature squircle masks and soft shadow."""
-    hi = size * scale
-    hi_emblem = emblem * scale
-    cx = hi // 2
-    cy = center_y * scale
-    half_outer = hi_emblem / 2.0
-    half_inner = half_outer - 1.5 * scale
-
-    def make_superellipse(radius):
-        # Exploit 4-fold symmetry around the emblem center.
-        span = int(math.ceil(radius)) + 2
-        inv_r = 1.0 / radius
-        quad = bytearray(span * span)
-        for dy in range(span):
-            yn = ((dy + 0.5) * inv_r) ** 5
-            row = dy * span
-            for dx in range(span):
-                xn = ((dx + 0.5) * inv_r) ** 5
-                if xn + yn <= 1.0:
-                    quad[row + dx] = 255
-        q_img = Image.frombytes("L", (span, span), bytes(quad))
-        mask = Image.new("L", (hi, hi), 0)
-        mask.paste(q_img, (cx, cy))
-        mask.paste(q_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (cx - span, cy))
-        mask.paste(q_img.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (cx, cy - span))
-        mask.paste(
-            q_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT).transpose(Image.Transpose.FLIP_TOP_BOTTOM),
-            (cx - span, cy - span),
-        )
-        return mask
-
-    outer = make_superellipse(half_outer)
-    inner = make_superellipse(half_inner)
-    rim_mask = ImageChops.subtract(outer, inner)
-
-    # Soft studio elevation shadow positioned below the squircle emblem.
-    shadow_alpha = Image.new("L", (hi, hi), 0)
-    shadow_alpha.paste(outer, (0, 6 * scale))
-    shadow_alpha = shadow_alpha.filter(ImageFilter.GaussianBlur(radius=14 * scale))
-    shadow_alpha = shadow_alpha.point(lambda p: int(round(p * 0.44)))
-    shadow_layer = Image.new("RGBA", (hi, hi), (0, 0, 0, 0))
-    shadow_layer.putalpha(shadow_alpha)
-
-    # Warm ivory inner hairline rim (~18% alpha).
-    rim_alpha = rim_mask.point(lambda p: int(round(p * 0.18)))
-    rim_layer = Image.new("RGBA", (hi, hi), (*IVORY_RGB, 0))
-    rim_layer.putalpha(rim_alpha)
-
-    box = (cx - hi_emblem // 2, cy - hi_emblem // 2)
-    return hi, hi_emblem, box, outer, shadow_layer, rim_layer
-
-
-def make_start_window_icon(framed_1024, size=288):
-    """Generate a 288x288 RGBA continuous-curvature squircle emblem with shadow and rim."""
-    hi, hi_emblem, box, outer_mask, shadow_layer, rim_layer = _squircle_geometry(size=size)
-    canvas = Image.new("RGBA", (hi, hi), (0, 0, 0, 0))
-    canvas.alpha_composite(shadow_layer)
-
-    art = framed_1024.convert("RGBA").resize((hi_emblem, hi_emblem), Image.Resampling.LANCZOS)
-    art_layer = Image.new("RGBA", (hi, hi), (0, 0, 0, 0))
-    art_layer.paste(art, box)
-    art_layer.putalpha(outer_mask)
-    canvas.alpha_composite(art_layer)
-    canvas.alpha_composite(rim_layer)
-
-    return canvas.resize((size, size), Image.Resampling.LANCZOS)
+def start_window_color(bg_hex):
+    return {
+        "color": [
+            {
+                "name": "start_window_background",
+                "value": bg_hex,
+            }
+        ]
+    }
 
 
 @lru_cache(maxsize=4)
 def _load_font(kind, size):
     """Locate crisp CJK + Latin fonts on macOS (or Linux fallback)."""
-    if kind == "title":
-        candidates = (
-            ("/System/Library/Fonts/PingFang.ttc", 2),
-            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
-            ("/System/Library/Fonts/STHeiti Medium.ttc", 1),
-            ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
-            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc", 0),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
-        )
-    elif kind == "caption":
-        candidates = (
-            ("/System/Library/Fonts/SFNS.ttf", 0),
-            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
-            ("/System/Library/Fonts/STHeiti Light.ttc", 1),
-            ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
-        )
-    else:
-        candidates = (
-            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
-            ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
-        )
+    candidates = (
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+        ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
+        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+    )
     for path, index in candidates:
         if Path(path).is_file():
             try:
@@ -306,190 +419,6 @@ def _load_font(kind, size):
                 except OSError:
                     continue
     return ImageFont.load_default(size=size)
-
-
-def _draw_tracked_text(draw, center_x, y, text, font, fill, tracking):
-    widths = [draw.textlength(ch, font=font) for ch in text]
-    total = sum(widths) + tracking * max(0, len(text) - 1)
-    cursor = center_x - total / 2.0
-    for ch, ch_w in zip(text, widths):
-        draw.text((cursor, y), ch, fill=fill, font=font)
-        cursor += ch_w + tracking
-
-
-def make_start_window_brand(en_name, zh_name, width=560, height=112):
-    """Generate a 560x112 RGBA studio bottom wordmark with crisp CJK rendering."""
-    scale = 2
-    hi_w, hi_h = width * scale, height * scale
-    canvas = Image.new("RGBA", (hi_w, hi_h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(canvas)
-
-    title = f"{en_name} · {zh_name}"
-    title_font = _load_font("title", 58)
-    bbox = draw.textbbox((0, 0), title, font=title_font)
-    title_w = bbox[2] - bbox[0]
-    title_h = bbox[3] - bbox[1]
-    title_x = (hi_w - title_w) / 2.0 - bbox[0]
-    title_y = 44 - bbox[1]
-    draw.text((title_x, title_y), title, fill=(*IVORY_RGB, 235), font=title_font)
-
-    caption = "ZAOYU CREATIVE SUITE"
-    caption_font = _load_font("caption", 26)
-    caption_y = int(44 + title_h + 26)
-    _draw_tracked_text(
-        draw,
-        hi_w / 2.0,
-        caption_y,
-        caption,
-        caption_font,
-        (*CAPTION_RGB, 217),
-        tracking=9.0,
-    )
-    return canvas.resize((width, height), Image.Resampling.LANCZOS)
-
-
-def make_layered_icon(source, design, size=512):
-    """Generate HarmonyOS layered icon (icon_bg.png + alpha-extracted icon_fg.png)."""
-    brand_rgb = parse_hex_rgb(design["bg"])
-    sampled_bg = sample_master_bg(source, brand_rgb)
-    framing = design["framing"]
-    layered_design = {
-        **design,
-        "framing": {
-            "scale": float(framing["scale"]) * LAYERED_SAFE_ZONE,
-            "x": float(framing["x"]) * LAYERED_SAFE_ZONE,
-            "y": float(framing["y"]) * LAYERED_SAFE_ZONE,
-        },
-    }
-    expanded = framed_icon(source, size, layered_design, pad_color=sampled_bg).convert("RGB")
-    raw = expanded.tobytes()
-
-    # Squared Euclidean thresholds in RGB space against the exact master background.
-    bg_r, bg_g, bg_b = sampled_bg
-    hard_bg_sq = 24 * 24
-    fringe_max_sq = 68 * 68
-    fringe_low = 18.0
-    fringe_high = 68.0
-    fringe_span = fringe_high - fringe_low
-
-    visited = bytearray(size * size)
-    queue = deque()
-
-    def is_bg_pixel(idx):
-        off = idx * 3
-        dr = raw[off] - bg_r
-        dg = raw[off + 1] - bg_g
-        db = raw[off + 2] - bg_b
-        return (dr * dr + dg * dg + db * db) <= hard_bg_sq
-
-    for x in range(size):
-        for idx in (x, (size - 1) * size + x):
-            if not visited[idx] and is_bg_pixel(idx):
-                visited[idx] = 1
-                queue.append(idx)
-    for y in range(1, size - 1):
-        for idx in (y * size, y * size + (size - 1)):
-            if not visited[idx] and is_bg_pixel(idx):
-                visited[idx] = 1
-                queue.append(idx)
-
-    while queue:
-        idx = queue.popleft()
-        x = idx % size
-        y = idx // size
-        if x > 0:
-            n = idx - 1
-            if not visited[n] and is_bg_pixel(n):
-                visited[n] = 1
-                queue.append(n)
-        if x + 1 < size:
-            n = idx + 1
-            if not visited[n] and is_bg_pixel(n):
-                visited[n] = 1
-                queue.append(n)
-        if y > 0:
-            n = idx - size
-            if not visited[n] and is_bg_pixel(n):
-                visited[n] = 1
-                queue.append(n)
-        if y + 1 < size:
-            n = idx + size
-            if not visited[n] and is_bg_pixel(n):
-                visited[n] = 1
-                queue.append(n)
-
-    # Mythical-beast engravings use only ivory (#F6EDD7) and dark ink (#142B32), so any
-    # enclosed pocket matching the flat background (e.g. between tail/legs) is also background.
-    if design.get("theme") == "中国神话异兽":
-        interior_bg_sq = 20 * 20
-        for idx in range(size * size):
-            if not visited[idx]:
-                off = idx * 3
-                dr = raw[off] - bg_r
-                dg = raw[off + 1] - bg_g
-                db = raw[off + 2] - bg_b
-                if (dr * dr + dg * dg + db * db) <= interior_bg_sq:
-                    visited[idx] = 1
-
-    # Identify a 2-pixel fringe band bordering the transparent exterior for clean anti-aliasing.
-    fringe = bytearray(size * size)
-    for y in range(size):
-        row = y * size
-        y0 = max(0, y - 2)
-        y1 = min(size - 1, y + 2)
-        for x in range(size):
-            idx = row + x
-            if visited[idx]:
-                continue
-            off = idx * 3
-            dr = raw[off] - bg_r
-            dg = raw[off + 1] - bg_g
-            db = raw[off + 2] - bg_b
-            if (dr * dr + dg * dg + db * db) > fringe_max_sq:
-                continue
-            x0 = max(0, x - 2)
-            x1 = min(size - 1, x + 2)
-            touches_bg = False
-            for ny in range(y0, y1 + 1):
-                nrow = ny * size
-                for nx in range(x0, x1 + 1):
-                    if visited[nrow + nx]:
-                        touches_bg = True
-                        break
-                if touches_bg:
-                    break
-            if touches_bg:
-                fringe[idx] = 1
-
-    out = bytearray(size * size * 4)
-    for idx in range(size * size):
-        if visited[idx]:
-            continue
-        off3 = idx * 3
-        off4 = idx * 4
-        r, g, b = raw[off3], raw[off3 + 1], raw[off3 + 2]
-        if fringe[idx]:
-            dist = math.sqrt((r - bg_r) ** 2 + (g - bg_g) ** 2 + (b - bg_b) ** 2)
-            alpha = max(0.0, min(1.0, (dist - fringe_low) / fringe_span))
-            if alpha <= 0.02:
-                continue
-            inv_a = 1.0 / max(alpha, 0.08)
-            ur = int(round(max(0.0, min(255.0, (r - (1.0 - alpha) * bg_r) * inv_a))))
-            ug = int(round(max(0.0, min(255.0, (g - (1.0 - alpha) * bg_g) * inv_a))))
-            ub = int(round(max(0.0, min(255.0, (b - (1.0 - alpha) * bg_b) * inv_a))))
-            out[off4] = ur
-            out[off4 + 1] = ug
-            out[off4 + 2] = ub
-            out[off4 + 3] = int(round(alpha * 255.0))
-        else:
-            out[off4] = r
-            out[off4 + 1] = g
-            out[off4 + 2] = b
-            out[off4 + 3] = 255
-
-    icon_bg = Image.new("RGB", (size, size), brand_rgb)
-    icon_fg = Image.frombytes("RGBA", (size, size), bytes(out))
-    return icon_bg, icon_fg
 
 
 def previews(apps, edition):
@@ -562,6 +491,8 @@ def main():
         entry_base = ROOT / config["entry"] / "src/main/resources/base"
         media_dir = entry_base / "media"
         media_dir.mkdir(parents=True, exist_ok=True)
+        for obsolete in OBSOLETE_MEDIA_FILES:
+            (media_dir / obsolete).unlink(missing_ok=True)
         with Image.open(master) as source:
             assert source.width == source.height and source.width >= 1024, master
             assert source.convert("RGBA").getchannel("A").getextrema() == (255, 255), master
@@ -573,26 +504,16 @@ def main():
                        pronunciation=design["pronunciation"], rationale=design["rationale"],
                        framing=design["framing"], features=design["features"], composition=design["composition"],
                        style="mythic-engraving" if design["theme"] == "中国神话异兽" else "engraved-atelier")
-            framed_1024 = None
             for size in SIZES:
                 target = SUITE / "icons" / str(size) / app["filename"]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 rendered = framed_icon(source, size, design)
                 rendered.save(target, optimize=True)
-                if size == 1024:
-                    framed_1024 = rendered
-            # Studio launch screen assets ($profile:start_window)
+            # Minimal full-bleed brand-color launch screen ($profile:start_window)
             write_json(entry_base / "profile/start_window.json", START_WINDOW_PROFILE)
-            write_json(entry_base / "element/color.json", START_WINDOW_COLOR)
-            make_start_window_bg(design["bg"]).save(media_dir / "start_window_bg.png", optimize=True)
-            make_start_window_icon(framed_1024).save(media_dir / "start_window_icon.png", optimize=True)
-            make_start_window_brand(app["en"], app["name"]).save(media_dir / "start_window_brand.png", optimize=True)
-            # HarmonyOS layered app icon ($media:layered_image)
-            icon_bg, icon_fg = make_layered_icon(source, design)
-            icon_bg.save(media_dir / "icon_bg.png", optimize=True)
-            icon_fg.save(media_dir / "icon_fg.png", optimize=True)
-            write_json(media_dir / "layered_image.json", LAYERED_IMAGE_MANIFEST)
-            runtime_count += 8
+            write_json(entry_base / "element/color.json", start_window_color(design["bg"]))
+            make_start_window_icon(source, design).save(media_dir / "start_window_icon.png", optimize=True)
+            runtime_count += 3
         large = SUITE / "icons/512" / app["filename"]
         shutil.copyfile(large, ROOT / f"AppScope/resources/base/media/{product}_icon.png")
         shutil.copyfile(large, media_dir / "app_icon.png")

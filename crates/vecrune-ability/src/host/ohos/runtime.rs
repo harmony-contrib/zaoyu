@@ -20,6 +20,7 @@ use vectorcraft_ui_egui::{UiState, VectorcraftApp};
 use winit::platform::ohos::events::PlatformEvent;
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/vecrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/vecrune/src/main/resources/base/media/start_window_icon.png");
 
 pub(in crate::host) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = logging::install_logger();
@@ -174,15 +175,7 @@ impl eframe::App for StartupHost {
         if self.restored {
             self.host.ui(ui, frame);
         } else {
-            zaoyu_ohos_common::splash::paint_startup_splash(
-                ui,
-                ICON_PNG,
-                "Vecrune",
-                "VectorCraft · 造隅矢绘",
-                egui::Color32::from_rgb(0x4F, 0x66, 0x8F),
-                "Restoring file access…",
-                false,
-            );
+            zaoyu_ohos_common::splash::paint_startup_splash(ui, SPLASH_PNG, "vecrune", egui::Color32::from_rgb(0x4F, 0x66, 0x8F), None);
         }
     }
 

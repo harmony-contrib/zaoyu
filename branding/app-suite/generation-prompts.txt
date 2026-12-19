@@ -269,7 +269,7 @@ FINAL COMPOSITION PRIORITY: A SMALL centered emblem surrounded by a very large e
 
 beatrune / 19-beat.png / asset edition 8
 
-Framing: {"scale": 0.96, "x": 0, "y": 0}
+Framing: {"scale": 1.25, "x": 4, "y": -3.5}
 
 Features: 独足 · 无角 · 扬尾
 
@@ -280,7 +280,7 @@ Use case: logo-brand. Asset: one square Beatrune ZAOYU application icon. Origina
 
 kineune / 20-anim.png / asset edition 8
 
-Framing: {"scale": 0.9, "x": 0, "y": 0.5}
+Framing: {"scale": 1.32, "x": -5, "y": -2}
 
 Features: 羽冠 · 振翼 · 双飘尾
 
@@ -291,7 +291,7 @@ Use case: logo-brand. Asset: one square Kineune ZAOYU application icon. Original
 
 cutrune / 21-stencil.png / asset edition 8
 
-Framing: {"scale": 0.94, "x": 1, "y": 0}
+Framing: {"scale": 1.26, "x": 5, "y": -1}
 
 Features: 白虎纹 · 长尾 · 坐姿
 
@@ -302,7 +302,7 @@ Use case: logo-brand. Asset: one square Cutrune ZAOYU application icon. Original
 
 glyphune / 22-font.png / asset edition 8
 
-Framing: {"scale": 1.0, "x": 0.5, "y": 0}
+Framing: {"scale": 1.02, "x": 0.5, "y": 0}
 
 Features: Aa · 字格基线 · 活字卡片
 

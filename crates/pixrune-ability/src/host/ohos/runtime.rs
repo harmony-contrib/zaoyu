@@ -7,6 +7,7 @@ use photocraft_ui_egui::PhotocraftApp;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/pixrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/pixrune/src/main/resources/base/media/start_window_icon.png");
 
 pub(crate) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     let logger = logging::install_logger();
@@ -167,12 +168,10 @@ impl eframe::App for StartupApp {
         } else {
             zaoyu_ohos_common::splash::paint_startup_splash(
                 ui,
-                ICON_PNG,
-                "Pixrune",
-                "PhotoCraft · 造隅修图",
+                SPLASH_PNG,
+                "pixrune",
                 egui::Color32::from_rgb(0x0C, 0x7E, 0x86),
-                self.error.as_deref().unwrap_or("Loading installed fonts…"),
-                self.error.is_some(),
+                self.error.as_deref(),
             );
         }
     }

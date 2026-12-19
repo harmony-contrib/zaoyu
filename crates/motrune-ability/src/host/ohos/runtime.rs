@@ -12,6 +12,7 @@ use std::{
 use winit::platform::ohos::events::PlatformEvent;
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../../branding/motrune-128.png");
+const SPLASH_PNG: &[u8] = include_bytes!("../../../../../entries/motrune/src/main/resources/base/media/start_window_icon.png");
 
 pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     logging::install()?;
@@ -197,12 +198,10 @@ impl eframe::App for Host {
         if self.loading(ui.ctx()) {
             zaoyu_ohos_common::splash::paint_startup_splash(
                 ui,
-                ICON_PNG,
-                "Motrune",
-                "EffectCraft · 造隅动效",
+                SPLASH_PNG,
+                "motrune",
                 egui::Color32::from_rgb(0x53, 0x53, 0x98),
-                self.startup_error.as_deref().unwrap_or("Loading installed fonts and file access…"),
-                self.startup_error.is_some(),
+                self.startup_error.as_deref(),
             );
         } else {
             self.app.ui(ui, frame);
