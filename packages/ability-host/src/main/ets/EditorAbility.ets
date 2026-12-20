@@ -20,7 +20,12 @@ import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
 import { AccessibilityPlugin } from '@ohos-rs/ability-plugin-accessibility';
 import { applyInitialColorMode, colorModeFromBridgeCode, rememberColorMode } from './EditorColorMode';
-import { applyInitialWindowIcon } from './EditorWindowIcon';
+import {
+  EDITOR_WINDOW_ICON_READY_KEY,
+  applyPreparedWindowIcon,
+  prepareInitialWindowIcon,
+  releasePreparedWindowIcon
+} from './EditorWindowIcon';
 
 class EditorWindowPlugin extends WindowPlugin {
   override async onLifecycle(event: BridgeLifecycleEvent, context: BridgePluginHookContext): Promise<void> {
@@ -80,6 +85,7 @@ export class EditorAbility extends NativeAbility {
    * editors set `COLOR_MODE_DARK` so the window and title bar never open light and flip dark.
    */
   public defaultColorMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+  private windowIconGeneration: number = 0;
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     // Must run before NativeAbility starts accepting lifecycle events: setColorMode synchronously
@@ -88,12 +94,32 @@ export class EditorAbility extends NativeAbility {
     super.onCreate(want, launchParam);
   }
 
+  override onWindowStageDestroy(): void {
+    this.windowIconGeneration += 1;
+    super.onWindowStageDestroy();
+  }
+
   protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    const generation = ++this.windowIconGeneration;
+    AppStorage.setOrCreate<number>(EDITOR_WINDOW_ICON_READY_KEY, 0);
+    // Start decoding `window_icon` immediately in parallel with `loadContent` so `setMissionWindowIcon`
+    // can run right after the window exists, before `EditorHostSurface` mounts `DefaultXComponent`.
+    const preparedIcon = prepareInitialWindowIcon(this.context);
     try {
       await windowStage.loadContent('pages/Index');
     } catch (error) {
+      void releasePreparedWindowIcon(preparedIcon);
+      if (this.windowIconGeneration === generation) {
+        AppStorage.setOrCreate<number>(EDITOR_WINDOW_ICON_READY_KEY, generation);
+      }
       throw new Error(`Unable to load editor WindowStage content: ${String(error)}`);
     }
-    void applyInitialWindowIcon(this.context);
+    try {
+      await applyPreparedWindowIcon(this.context, preparedIcon);
+    } finally {
+      if (this.windowIconGeneration === generation) {
+        AppStorage.setOrCreate<number>(EDITOR_WINDOW_ICON_READY_KEY, generation);
+      }
+    }
   }
 }

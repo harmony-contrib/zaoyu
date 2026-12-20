@@ -363,6 +363,43 @@ class PackageVerificationTests(unittest.TestCase):
         icon.write_bytes(b"splash-v2")
         self.assertNotEqual(before, self.runner.native_provenance("editor"))
 
+    def test_native_provenance_ignores_ability_host_arkts_edits(self):
+        host = self.root / "packages/ability-host/src/main/ets/EditorHostSurface.ets"
+        host.parent.mkdir(parents=True, exist_ok=True)
+        host.write_text("// v1\n")
+        before = self.runner.native_provenance("editor")
+        host.write_text("// v2\n")
+        self.assertEqual(before, self.runner.native_provenance("editor"))
+
+
+class AbilityHostAppBarIconTests(unittest.TestCase):
+    """Ensure shared editor host prepares the pure-motif icon and lets ArkUI commit AppBar before XComponent."""
+
+    def test_editor_ability_prepares_window_icon_in_parallel_and_signals_ready(self):
+        repo = Path(__file__).resolve().parents[1]
+        ability_src = (repo / "packages/ability-host/src/main/ets/EditorAbility.ets").read_text()
+        icon_src = (repo / "packages/ability-host/src/main/ets/EditorWindowIcon.ets").read_text()
+        surface_src = (repo / "packages/ability-host/src/main/ets/EditorHostSurface.ets").read_text()
+
+        prepare_idx = ability_src.index("prepareInitialWindowIcon(this.context)")
+        load_idx = ability_src.index("windowStage.loadContent('pages/Index')")
+        apply_idx = ability_src.index("applyPreparedWindowIcon(this.context, preparedIcon)")
+        self.assertLess(prepare_idx, load_idx, "window_icon decode must start before loadContent")
+        self.assertLess(load_idx, apply_idx, "setMissionWindowIcon must run after loadContent resolves")
+        self.assertIn("finally {", ability_src)
+        self.assertIn("EDITOR_WINDOW_ICON_READY_KEY", ability_src)
+        self.assertIn("releasePreparedWindowIcon(preparedIcon)", ability_src)
+
+        self.assertIn("pixelMap.release()", icon_src)
+        self.assertIn("source.release()", icon_src)
+        self.assertIn("deviceInfo.sdkApiVersion >= 22", icon_src)
+
+        self.assertIn("if (this.surfaceMounted && this.moduleName !== '')", surface_src)
+        self.assertIn("aboutToDisappear(): void", surface_src)
+        self.assertIn("clearMountTimers()", surface_src)
+        self.assertIn("ICON_READY_TIMEOUT_MS", surface_src)
+        self.assertIn("SURFACE_MOUNT_FALLBACK_MS", surface_src)
+
 
 class SuiteBrandingAssetsTests(unittest.TestCase):
     """Verify all 22 integrated entries follow the $media:app_icon, transparent window icon, and splash spec."""
