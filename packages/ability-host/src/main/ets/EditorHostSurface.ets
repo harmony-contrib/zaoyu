@@ -1,4 +1,4 @@
-import { UIContext, window } from '@kit.ArkUI';
+import { FrameCallback, UIContext, window } from '@kit.ArkUI';
 import {
   DefaultXComponent,
   MAIN_WINDOW_ID,
@@ -7,12 +7,34 @@ import {
   getNavigationPort,
   invokeNativeBackPressInterceptor
 } from '@ohos-rs/ability';
+import { EDITOR_WINDOW_ICON_READY_KEY } from './EditorWindowIcon';
 
 // HarmonyOS `startWindowIllustration` layout constants. Keep in sync with
 // crates/zaoyu-ohos-common/src/splash.rs (`start_window_motif`).
 const ILLUSTRATION_TOP_MARGIN_VP: number = 36;
 const ILLUSTRATION_ZONE_FRACTION: number = 0.70;
 const ILLUSTRATION_SCALE: number = 0.80;
+
+// Defer mounting `DefaultXComponent` briefly until ArkUI commits its pure-ArkTS launch splash
+// and `AceAppBar` finishes `SetAppIcon` + `AddButtonPointLightAnim`, preventing Rust
+// `OnSurfaceCreated` / Frame 1-2 from blocking the titlebar icon.
+const ICON_READY_TIMEOUT_MS: number = 120;
+const SURFACE_MOUNT_SETTLE_FRAMES: number = 2;
+const SURFACE_MOUNT_MIN_DELAY_MS: number = 32;
+const SURFACE_MOUNT_FALLBACK_MS: number = 80;
+
+class SurfaceMountFrameCallback extends FrameCallback {
+  private readonly onNextFrame: () => void;
+
+  constructor(onNextFrame: () => void) {
+    super();
+    this.onNextFrame = onNextFrame;
+  }
+
+  override onFrame(_frameTimeInNano: number): void {
+    this.onNextFrame();
+  }
+}
 
 export interface StartWindowMotifLayout {
   centerX: number;
@@ -72,12 +94,116 @@ export struct EditorHostSurface {
   /** Native pixel size of `splashIcon` (HarmonyOS never upscales the launch illustration). */
   @Prop splashIconPx: number = 640;
   @StorageProp('bridgeSessionId') bridgeSessionId: string = '';
+  @StorageProp(EDITOR_WINDOW_ICON_READY_KEY) @Watch('onWindowIconReadyChange') windowIconReady: number = 0;
   @State private motifCenterX: number = 0;
   @State private motifCenterY: number = 0;
   @State private motifSide: number = 0;
+  @State private surfaceMounted: boolean = false;
+  private hostActive: boolean = false;
+  private surfaceMountScheduled: boolean = false;
+  private iconWaitTimer?: number;
+  private surfaceMountTimer?: number;
+  private surfaceFallbackTimer?: number;
 
   aboutToAppear(): void {
+    this.hostActive = true;
     this.updateMotifLayout(0, 0);
+    if (this.windowId !== MAIN_WINDOW_ID) {
+      this.surfaceMounted = true;
+      return;
+    }
+    if (this.windowIconReady > 0) {
+      this.scheduleSurfaceMount();
+      return;
+    }
+    this.iconWaitTimer = setTimeout((): void => {
+      this.iconWaitTimer = undefined;
+      this.scheduleSurfaceMount();
+    }, ICON_READY_TIMEOUT_MS);
+  }
+
+  aboutToDisappear(): void {
+    this.hostActive = false;
+    this.clearMountTimers();
+  }
+
+  private clearMountTimers(): void {
+    if (this.iconWaitTimer !== undefined) {
+      clearTimeout(this.iconWaitTimer);
+      this.iconWaitTimer = undefined;
+    }
+    if (this.surfaceMountTimer !== undefined) {
+      clearTimeout(this.surfaceMountTimer);
+      this.surfaceMountTimer = undefined;
+    }
+    if (this.surfaceFallbackTimer !== undefined) {
+      clearTimeout(this.surfaceFallbackTimer);
+      this.surfaceFallbackTimer = undefined;
+    }
+  }
+
+  private onWindowIconReadyChange(): void {
+    if (this.windowIconReady > 0) {
+      this.scheduleSurfaceMount();
+    }
+  }
+
+  private scheduleSurfaceMount(): void {
+    if (!this.hostActive || this.surfaceMounted || this.surfaceMountScheduled) {
+      return;
+    }
+    this.surfaceMountScheduled = true;
+    if (this.iconWaitTimer !== undefined) {
+      clearTimeout(this.iconWaitTimer);
+      this.iconWaitTimer = undefined;
+    }
+    const scheduledAt = Date.now();
+    // Fallback guarantees DefaultXComponent mounts even if VSync is paused or postFrameCallback fails.
+    this.surfaceFallbackTimer = setTimeout((): void => {
+      this.surfaceFallbackTimer = undefined;
+      this.mountSurfaceNow();
+    }, SURFACE_MOUNT_FALLBACK_MS);
+
+    this.waitForArkUiFrames(SURFACE_MOUNT_SETTLE_FRAMES, scheduledAt);
+  }
+
+  private waitForArkUiFrames(remainingFrames: number, scheduledAt: number): void {
+    if (!this.hostActive || this.surfaceMounted) {
+      return;
+    }
+    if (remainingFrames <= 0) {
+      const elapsed = Date.now() - scheduledAt;
+      const remainingDelay = Math.max(0, SURFACE_MOUNT_MIN_DELAY_MS - elapsed);
+      // Always yield out of the current onFrame tick via setTimeout so ArkUI finishes flushing
+      // the splash + AppBar commit before DefaultXComponent triggers OnSurfaceCreated.
+      this.surfaceMountTimer = setTimeout((): void => {
+        this.surfaceMountTimer = undefined;
+        this.mountSurfaceNow();
+      }, remainingDelay);
+      return;
+    }
+    try {
+      this.getUIContext().postFrameCallback(
+        new SurfaceMountFrameCallback((): void => {
+          this.waitForArkUiFrames(remainingFrames - 1, scheduledAt);
+        })
+      );
+    } catch {
+      const elapsed = Date.now() - scheduledAt;
+      const remainingDelay = Math.max(0, SURFACE_MOUNT_MIN_DELAY_MS - elapsed);
+      this.surfaceMountTimer = setTimeout((): void => {
+        this.surfaceMountTimer = undefined;
+        this.mountSurfaceNow();
+      }, remainingDelay);
+    }
+  }
+
+  private mountSurfaceNow(): void {
+    if (!this.hostActive || this.surfaceMounted) {
+      return;
+    }
+    this.clearMountTimers();
+    this.surfaceMounted = true;
   }
 
   private updateMotifLayout(contentWidthVp: number, contentHeightVp: number): void {
@@ -139,7 +265,7 @@ export struct EditorHostSurface {
         this.updateMotifLayout(Number(newArea.width), Number(newArea.height));
       })
 
-      if (this.moduleName !== '') {
+      if (this.surfaceMounted && this.moduleName !== '') {
         DefaultXComponent({
           moduleName: this.moduleName,
           windowId: this.windowId,
