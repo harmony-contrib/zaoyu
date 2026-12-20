@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 import project
 
@@ -364,7 +365,82 @@ class PackageVerificationTests(unittest.TestCase):
 
 
 class SuiteBrandingAssetsTests(unittest.TestCase):
-    """Verify all 22 integrated entries follow the $media:app_icon and full-bleed splash spec."""
+    """Verify all 22 integrated entries follow the $media:app_icon, transparent window icon, and splash spec."""
+
+    @staticmethod
+    def _read_png_header(path: Path) -> tuple[int, int, int]:
+        """Return (width, height, color_type) from a PNG IHDR chunk."""
+        data = path.read_bytes()
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            raise AssertionError(f"{path} is not a valid PNG file")
+        width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack_from(">IIBBBBB", data, 16)
+        if bit_depth != 8 or comp != 0 or filt != 0 or interlace != 0:
+            raise AssertionError(f"Unsupported PNG format in {path}: depth={bit_depth} interlace={interlace}")
+        return width, height, color_type
+
+    @staticmethod
+    def _decode_png_alpha(path: Path) -> tuple[int, int, int, bytes | None]:
+        """Decode alpha channel bytes for an 8-bit PNG (None when RGB without alpha)."""
+        data = path.read_bytes()
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            raise AssertionError(f"{path} is not a valid PNG file")
+        pos = 8
+        width = height = color_type = 0
+        idat = bytearray()
+        while pos + 8 <= len(data):
+            length, ctype = struct.unpack_from(">I4s", data, pos)
+            pos += 8
+            chunk = data[pos:pos + length]
+            pos += length + 4
+            if ctype == b"IHDR":
+                width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk)
+                if bit_depth != 8 or comp != 0 or filt != 0 or interlace != 0:
+                    raise AssertionError(f"Unsupported PNG format in {path}: depth={bit_depth} interlace={interlace}")
+            elif ctype == b"IDAT":
+                idat.extend(chunk)
+            elif ctype == b"IEND":
+                break
+        if color_type == 2:
+            return width, height, color_type, None
+        if color_type != 6:
+            raise AssertionError(f"Unexpected PNG color_type={color_type} in {path}")
+        raw = zlib.decompress(bytes(idat))
+        bpp = 4
+        stride = width * bpp
+        out = bytearray(height * stride)
+        for y in range(height):
+            src_off = y * (stride + 1)
+            ftype = raw[src_off]
+            row = raw[src_off + 1:src_off + 1 + stride]
+            dst_off = y * stride
+            prev_off = (y - 1) * stride
+            if ftype == 0:
+                out[dst_off:dst_off + stride] = row
+            elif ftype == 1:
+                for i in range(stride):
+                    a = out[dst_off + i - bpp] if i >= bpp else 0
+                    out[dst_off + i] = (row[i] + a) & 0xFF
+            elif ftype == 2:
+                for i in range(stride):
+                    b = out[prev_off + i] if y > 0 else 0
+                    out[dst_off + i] = (row[i] + b) & 0xFF
+            elif ftype == 3:
+                for i in range(stride):
+                    a = out[dst_off + i - bpp] if i >= bpp else 0
+                    b = out[prev_off + i] if y > 0 else 0
+                    out[dst_off + i] = (row[i] + ((a + b) >> 1)) & 0xFF
+            elif ftype == 4:
+                for i in range(stride):
+                    a = out[dst_off + i - bpp] if i >= bpp else 0
+                    b = out[prev_off + i] if y > 0 else 0
+                    c = out[prev_off + i - bpp] if (y > 0 and i >= bpp) else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                    out[dst_off + i] = (row[i] + pr) & 0xFF
+            else:
+                raise AssertionError(f"Unknown PNG filter {ftype} in {path}")
+        return width, height, color_type, bytes(out[3::4])
 
     def test_entries_align_icon_spec_and_full_color_launch_screen(self):
         repo = Path(__file__).resolve().parents[1]
@@ -408,8 +484,50 @@ class SuiteBrandingAssetsTests(unittest.TestCase):
                 self.assertNotIn(forbidden, sw_json, f"{pid} start_window.json must not set {forbidden}")
 
             media_dir = base_res / "media"
-            self.assertTrue((media_dir / "app_icon.png").is_file(), pid)
-            self.assertTrue((media_dir / "start_window_icon.png").is_file(), pid)
+            app_icon = media_dir / "app_icon.png"
+            scope_icon = repo / f"AppScope/resources/base/media/{pid}_icon.png"
+            start_icon = media_dir / "start_window_icon.png"
+            window_icon = media_dir / "window_icon.png"
+            self.assertTrue(app_icon.is_file(), pid)
+            self.assertTrue(scope_icon.is_file(), pid)
+            self.assertTrue(start_icon.is_file(), pid)
+            self.assertTrue(window_icon.is_file(), pid)
+            self.assertEqual(app_icon.read_bytes(), scope_icon.read_bytes(), pid)
+
+            # Desktop app_icon stays opaque 512x512 per Edition-08 spec.
+            aw, ah, act = self._read_png_header(app_icon)
+            self.assertEqual((aw, ah), (512, 512), pid)
+            if act == 6:
+                _, _, _, app_alpha = self._decode_png_alpha(app_icon)
+                self.assertEqual(min(app_alpha), 255, f"{pid} app_icon.png must stay opaque")
+            else:
+                self.assertEqual(act, 2, f"{pid} app_icon.png must be opaque RGB")
+
+            # Launch screen start_window_icon stays 640x640 RGBA.
+            self.assertEqual(self._read_png_header(start_icon), (640, 640, 6), pid)
+
+            # Runtime window/Dock icon must be 128x128 transparent RGBA with non-empty opaque motif.
+            ww, wh, wct, w_alpha = self._decode_png_alpha(window_icon)
+            self.assertEqual((ww, wh, wct), (128, 128, 6), pid)
+            self.assertIsNotNone(w_alpha, pid)
+            self.assertEqual(min(w_alpha), 0, f"{pid} window_icon.png must have transparent background")
+            self.assertEqual(max(w_alpha), 255, f"{pid} window_icon.png must have opaque motif")
+            corners = (w_alpha[0], w_alpha[ww - 1], w_alpha[(wh - 1) * ww], w_alpha[wh * ww - 1])
+            self.assertEqual(corners, (0, 0, 0, 0), f"{pid} window_icon.png corners must be transparent")
+            opaque_count = sum(1 for a in w_alpha if a >= 200)
+            transparent_count = sum(1 for a in w_alpha if a == 0)
+            self.assertGreater(opaque_count, 2000, f"{pid} window_icon.png motif too sparse")
+            self.assertGreater(transparent_count, 2000, f"{pid} window_icon.png background not transparent")
+
+            if app.get("nativeCrate"):
+                branding_icon = repo / f"branding/{pid}-128.png"
+                self.assertTrue(branding_icon.is_file(), pid)
+                self.assertEqual(
+                    branding_icon.read_bytes(),
+                    window_icon.read_bytes(),
+                    f"{pid} branding/{pid}-128.png must match transparent window_icon.png",
+                )
+
             for removed in obsolete_media:
                 self.assertFalse((media_dir / removed).exists(), f"{pid} still has obsolete media file {removed}")
 

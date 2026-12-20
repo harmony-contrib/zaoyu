@@ -3267,7 +3267,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-ai"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "base64 0.22.1",
  "craft-anything-engine",
@@ -3291,7 +3291,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-analysis"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "craft-anything-disasm",
  "craft-anything-evidence",
@@ -3304,7 +3304,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-disasm"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "craft-anything-formats",
  "iced-x86",
@@ -3319,7 +3319,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-engine"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.2",
@@ -3349,7 +3349,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-engines"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "base64 0.22.1",
  "craft-anything-evidence",
@@ -3370,7 +3370,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-evidence"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "hex",
  "serde",
@@ -3382,7 +3382,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-formats"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "bzip2-rs",
  "craft-android-res",
@@ -3424,7 +3424,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-js"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "craft-anything-formats",
  "hex",
@@ -3445,7 +3445,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-platform"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "base64 0.22.1",
  "craft-anything-evidence",
@@ -3469,7 +3469,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-setup"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "craft-anything-engine",
  "craft-anything-engines",
@@ -3488,7 +3488,7 @@ dependencies = [
 [[package]]
 name = "craft-anything-ui-egui"
 version = "0.7.0"
-source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=9448934d66a02bdf0fd8550a101e04eb9bc9f1fd#9448934d66a02bdf0fd8550a101e04eb9bc9f1fd"
+source = "git+https://github.com/harmony-contrib/craft-anything.git?rev=857d8fce36f4d3c9cfd1fb10090cf461ac9e8449#857d8fce36f4d3c9cfd1fb10090cf461ac9e8449"
 dependencies = [
  "arboard",
  "craft-anything-ai",

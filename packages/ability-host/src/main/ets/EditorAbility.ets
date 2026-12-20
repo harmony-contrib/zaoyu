@@ -20,6 +20,7 @@ import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
 import { AccessibilityPlugin } from '@ohos-rs/ability-plugin-accessibility';
 import { applyInitialColorMode, colorModeFromBridgeCode, rememberColorMode } from './EditorColorMode';
+import { applyInitialWindowIcon } from './EditorWindowIcon';
 
 class EditorWindowPlugin extends WindowPlugin {
   override async onLifecycle(event: BridgeLifecycleEvent, context: BridgePluginHookContext): Promise<void> {
@@ -93,5 +94,6 @@ export class EditorAbility extends NativeAbility {
     } catch (error) {
       throw new Error(`Unable to load editor WindowStage content: ${String(error)}`);
     }
+    void applyInitialWindowIcon(this.context);
   }
 }

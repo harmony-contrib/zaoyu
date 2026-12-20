@@ -61,10 +61,10 @@ deckcraft-fonts = { git = "https://github.com/harmony-contrib/deckcraft.git", re
 cadcraft-engine = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a" }
 cadcraft-ui-egui = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a", default-features = false }
 cadcraft-io = { git = "https://github.com/harmony-contrib/cadcraft.git", rev = "a35143a13427d9efe579f2e0bda288b94f33d30a" }
-craft-anything-engine = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
-craft-anything-ui-egui = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd", default-features = false }
-craft-anything-ai = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
-craft-anything-setup = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "9448934d66a02bdf0fd8550a101e04eb9bc9f1fd" }
+craft-anything-engine = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "857d8fce36f4d3c9cfd1fb10090cf461ac9e8449" }
+craft-anything-ui-egui = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "857d8fce36f4d3c9cfd1fb10090cf461ac9e8449", default-features = false }
+craft-anything-ai = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "857d8fce36f4d3c9cfd1fb10090cf461ac9e8449" }
+craft-anything-setup = { git = "https://github.com/harmony-contrib/craft-anything.git", rev = "857d8fce36f4d3c9cfd1fb10090cf461ac9e8449" }
 artcraft_native = { git = "https://github.com/harmony-contrib/artcraft.git", rev = "0d91dd2ab1aa4bf3ccd2eac1b6199921bf2dc1e0", default-features = false }
 loopcraft-engine = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546" }
 loopcraft-ui-egui = { git = "https://github.com/harmony-contrib/loopcraft.git", rev = "39767b7562cd0749f88017d6cc0f3fa2a96af546", default-features = false }
