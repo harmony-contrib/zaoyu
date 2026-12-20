@@ -36,9 +36,11 @@ square backgrounds; the preview gallery applies optional masks only for display.
 using each design's approved `framing`, bake the composition into each PNG, and
 synchronize all 22 product icons and entry icons, plus 21 Rust in-app marks:
 
-- `AppScope/resources/base/media/<product>_icon.png` — 512 px.
-- `entries/<product>/src/main/resources/base/media/app_icon.png` — 512 px.
-- `branding/<product>-128.png` — 128 px for editors with a native crate.
+- `AppScope/resources/base/media/<product>_icon.png` — 512 px opaque desktop icon.
+- `entries/<product>/src/main/resources/base/media/app_icon.png` — 512 px opaque desktop icon.
+- `entries/<product>/src/main/resources/base/media/start_window_icon.png` — 640 px transparent pure-motif launch screen illustration.
+- `entries/<product>/src/main/resources/base/media/window_icon.png` — 128 px tightly framed transparent pure-motif window/Dock icon (`setMissionWindowIcon`) for all 22 applications.
+- `branding/<product>-128.png` — 128 px transparent pure-motif window icon (identical to `window_icon.png`) embedded by the 21 editors with a native crate.
 
 Names and bundle identities come from [config/apps.json](config/apps.json).
 The supported devices remain `tablet` and `2in1`. Native applications need a

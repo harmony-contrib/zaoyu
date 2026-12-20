@@ -26,6 +26,9 @@ SIZES = (1024, 512, 256, 128)
 
 SPLASH_MOTIF_SIZE = 640
 SPLASH_FILL_RATIO = 0.85
+WINDOW_ICON_SIZE = 128
+WINDOW_ICON_FILL_RATIO = 0.92
+ISOLATED_SPECK_MAX_PIXELS = 16
 
 START_WINDOW_PROFILE = {
     "startWindowBackgroundColor": "$color:start_window_background",
@@ -194,12 +197,42 @@ def _complete_motrune_wingtips(source, sampled_bg):
     return canvas
 
 
-def make_start_window_icon(source, design, size=SPLASH_MOTIF_SIZE, fill_ratio=SPLASH_FILL_RATIO):
-    """Extract the complete un-cropped motif onto a transparent RGBA splash canvas.
+def _drop_isolated_specks(visited, w, h, max_pixels=ISOLATED_SPECK_MAX_PIXELS):
+    """Mark disconnected tiny foreground specks (e.g. single corner noise pixels) as background."""
+    seen = bytearray(w * h)
+    for start in range(w * h):
+        if visited[start] or seen[start]:
+            continue
+        component = []
+        queue = deque([start])
+        seen[start] = 1
+        while queue:
+            idx = queue.popleft()
+            component.append(idx)
+            x = idx % w
+            y = idx // w
+            y0 = max(0, y - 1)
+            y1 = min(h - 1, y + 1)
+            x0 = max(0, x - 1)
+            x1 = min(w - 1, x + 1)
+            for ny in range(y0, y1 + 1):
+                nrow = ny * w
+                for nx in range(x0, x1 + 1):
+                    nidx = nrow + nx
+                    if not visited[nidx] and not seen[nidx]:
+                        seen[nidx] = 1
+                        queue.append(nidx)
+        if len(component) <= max_pixels:
+            for idx in component:
+                visited[idx] = 1
+
+
+def _extract_motif_icon(source, design, *, size, fill_ratio, drop_isolated_specks=False):
+    """Extract the complete un-cropped motif onto a transparent RGBA square canvas.
 
     Uses outer flood-fill (plus enclosed background pockets on mythical-beast masters)
     and nearest-foreground color-projection alpha matting so dark ink outlines remain
-    solid and anti-aliased fringes composite over the brand color with zero halo.
+    solid and anti-aliased fringes composite cleanly with zero halo.
     """
     brand_rgb = parse_hex_rgb(design["bg"])
     sampled_bg = sample_master_bg(source, brand_rgb)
@@ -274,6 +307,9 @@ def make_start_window_icon(source, design, size=SPLASH_MOTIF_SIZE, fill_ratio=SP
                 db = raw[off + 2] - bg_b
                 if (dr * dr + dg * dg + db * db) <= interior_bg_sq:
                     visited[idx] = 1
+
+    if drop_isolated_specks:
+        _drop_isolated_specks(visited, w, h)
 
     # Identify a 1-pixel fringe band (8-connected) bordering transparent pixels so thin
     # 2-3px strokes (e.g. whiskers) retain solid core pixels while edges anti-alias cleanly.
@@ -387,6 +423,16 @@ def make_start_window_icon(source, design, size=SPLASH_MOTIF_SIZE, fill_ratio=SP
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     canvas.paste(resized, ((size - nw) // 2, (size - nh) // 2))
     return canvas
+
+
+def make_start_window_icon(source, design, size=SPLASH_MOTIF_SIZE, fill_ratio=SPLASH_FILL_RATIO):
+    """Extract the complete un-cropped motif onto a transparent RGBA splash canvas."""
+    return _extract_motif_icon(source, design, size=size, fill_ratio=fill_ratio, drop_isolated_specks=False)
+
+
+def make_window_icon(source, design, size=WINDOW_ICON_SIZE, fill_ratio=WINDOW_ICON_FILL_RATIO):
+    """Extract a tightly framed transparent RGBA pure-motif icon for system titlebar and Dock."""
+    return _extract_motif_icon(source, design, size=size, fill_ratio=fill_ratio, drop_isolated_specks=True)
 
 
 def start_window_color(bg_hex):
@@ -513,13 +559,16 @@ def main():
             write_json(entry_base / "profile/start_window.json", START_WINDOW_PROFILE)
             write_json(entry_base / "element/color.json", start_window_color(design["bg"]))
             make_start_window_icon(source, design).save(media_dir / "start_window_icon.png", optimize=True)
-            runtime_count += 3
+            # Transparent pure-motif runtime window/Dock icon (setMissionWindowIcon)
+            window_icon_path = media_dir / "window_icon.png"
+            make_window_icon(source, design).save(window_icon_path, optimize=True)
+            runtime_count += 4
         large = SUITE / "icons/512" / app["filename"]
         shutil.copyfile(large, ROOT / f"AppScope/resources/base/media/{product}_icon.png")
         shutil.copyfile(large, media_dir / "app_icon.png")
         runtime_count += 2
         if config.get("nativeCrate"):
-            shutil.copyfile(SUITE / "icons/128" / app["filename"], ROOT / f"branding/{product}-128.png")
+            shutil.copyfile(window_icon_path, ROOT / f"branding/{product}-128.png")
             runtime_count += 1
         apps.append({"id": product, "n": app["n"], "en": app["en"], "name": app["name"],
                      "bundleName": config["bundleName"], "purpose": app["purpose"], "category": app["category"],
