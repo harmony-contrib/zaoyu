@@ -20,6 +20,12 @@
         "startWindowBackground": "$color:start_window_background",
         "orientation": "auto_rotation",
         "exported": true,
+        "metadata": [
+          {
+            "name": "enable.remove.starting.window",
+            "value": "true"
+          }
+        ],
         "skills": [
           {
             "entities": [
