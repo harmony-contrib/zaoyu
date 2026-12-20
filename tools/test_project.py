@@ -400,6 +400,30 @@ class AbilityHostAppBarIconTests(unittest.TestCase):
         self.assertIn("ICON_READY_TIMEOUT_MS", surface_src)
         self.assertIn("SURFACE_MOUNT_FALLBACK_MS", surface_src)
 
+    def test_editor_ability_manages_manual_starting_window_removal(self):
+        repo = Path(__file__).resolve().parents[1]
+        ability_src = (repo / "packages/ability-host/src/main/ets/EditorAbility.ets").read_text()
+        starting_src = (repo / "packages/ability-host/src/main/ets/EditorStartingWindow.ets").read_text()
+        shadrune_ability = (repo / "entries/shadrune/src/main/ets/entryability/EntryAbility.ets").read_text()
+
+        register_idx = ability_src.index("StartingWindowGate.register(windowStage)")
+        load_idx = ability_src.index("windowStage.loadContent('pages/Index')")
+        self.assertLess(register_idx, load_idx, "starting window gate must arm before loadContent")
+        self.assertIn("StartingWindowGate.unregister(this.activeWindowStage)", ability_src)
+        self.assertIn("override onDestroy(): Promise<void>", ability_src)
+        self.assertIn("StartingWindowGate.remove(windowStage, 'load-content-error')", ability_src)
+        self.assertIn("StartingWindowGate.onWindowAction(", ability_src)
+        invoke_idx = ability_src.index("return await super.invokeAsync(action, payload, context);")
+        finally_idx = ability_src.index("} finally {", invoke_idx)
+        action_idx = ability_src.index("StartingWindowGate.onWindowAction(", finally_idx)
+        self.assertLess(finally_idx, action_idx, "starting window hook must run in finally for tablet + 2in1 safety")
+
+        self.assertIn("deviceInfo.sdkApiVersion < 14", starting_src)
+        self.assertIn("windowStage.removeStartingWindow()", starting_src)
+        self.assertIn("clearTimeout(tracker.fallbackTimer)", starting_src)
+        self.assertIn("STARTING_WINDOW_FALLBACK_MS", starting_src)
+        self.assertIn("waitForWorkbenchTitle: true", shadrune_ability)
+
 
 class SuiteBrandingAssetsTests(unittest.TestCase):
     """Verify all 22 integrated entries follow the $media:app_icon, transparent window icon, and splash spec."""
@@ -506,6 +530,15 @@ class SuiteBrandingAssetsTests(unittest.TestCase):
             self.assertEqual(ability["startWindow"], "$profile:start_window", pid)
             self.assertEqual(ability["startWindowIcon"], "$media:start_window_icon", pid)
             self.assertEqual(ability["startWindowBackground"], "$color:start_window_background", pid)
+            metadata = {item["name"]: item.get("value") for item in ability.get("metadata", [])}
+            if app.get("nativeCrate"):
+                self.assertEqual(
+                    metadata.get("enable.remove.starting.window"),
+                    "true",
+                    f"{pid} must enable manual starting-window removal",
+                )
+            else:
+                self.assertNotIn("enable.remove.starting.window", metadata, pid)
 
             base_res = entry_main / "resources/base"
             color_json = json.loads((base_res / "element/color.json").read_text())
