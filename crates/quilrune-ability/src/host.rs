@@ -54,6 +54,12 @@ pub(super) fn start(ability: OpenHarmonyApp) -> Result<(), String> {
     );
     let mut options = eframe::NativeOptions {
         openharmony_app: Some(ability),
+        // With several keys queued during document layout the ArkUI pre/post
+        // callbacks can pair the wrong key with an IME commit. Use one native stream.
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::ohos::EventLoopBuilderExtOpenHarmony as _;
+            builder.with_raw_keyboard_input(true);
+        })),
         viewport,
         persistence_path: Some(directory.join("ui.ron")),
         // HarmonyOS owns root window size/placement; never replay saved desktop geometry.
