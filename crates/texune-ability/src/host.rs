@@ -51,6 +51,9 @@ pub(super) fn start(ability: openharmony_ability::OpenHarmonyApp) -> Result<(), 
         .ok_or("Ability did not provide an application data directory")?;
     std::fs::create_dir_all(&directory).map_err(|error| format!("Cannot create Texune data directory: {error}"))?;
 
+    // Immediate preference writes must survive a force-stop before eframe's next save.
+    let _ = texturecraft_ui_egui::ui_state_store::FILE.set(directory.join("ui.json"));
+
     let grants = Arc::new(Grants::new(directory.clone()));
     if let Err(error) = grants.restore_async("texune-grants") {
         log::warn!("Could not start background grant restore; restoring inline: {error}");
@@ -166,13 +169,6 @@ struct StartupApp {
 
 impl eframe::App for StartupApp {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.app.is_none()
-            && self.splash_painted
-            && let Some(create) = self.create.take()
-        {
-            self.app = Some(create(ctx));
-            ctx.request_repaint();
-        }
         if let Some(app) = &mut self.app {
             app.logic(ctx, frame);
         }
@@ -191,6 +187,14 @@ impl eframe::App for StartupApp {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        // Install the runtime between passes, before its first input and plugin hooks.
+        if self.app.is_none()
+            && self.splash_painted
+            && let Some(create) = self.create.take()
+        {
+            self.app = Some(create(ctx));
+            ctx.request_repaint();
+        }
         if let Some(app) = &mut self.app {
             app.raw_input_hook(ctx, input);
         }
@@ -283,6 +287,10 @@ impl App {
         match result {
             Ok(session) if !self.app.session.project_open => self.app.session.switch_to(session),
             Ok(_) => log::info!("A project is already open; discarding the background sample project"),
+            Err(error) if !self.app.session.project_open => {
+                self.app.ui.windows.start = true;
+                self.app.toast(format!("Cannot create Texune sample project: {error}"), true);
+            }
             Err(error) => log::warn!("Cannot create Texune sample project: {error}"),
         }
     }
@@ -293,6 +301,15 @@ impl eframe::App for App {
         for path in zaoyu_ohos_common::grants::drain_want_paths(&self.events, &self.grants) {
             self.app.ui.windows.start = false;
             texturecraft_ui_egui::windows::open_path(&mut self.app, &path.to_string_lossy());
+        }
+        if self.app.take_sample_request() && !self.app.session.project_open && self.sample.is_none() {
+            let repaint = Arc::new(OnceLock::new());
+            let _ = repaint.set(ctx.clone());
+            self.sample = spawn_sample_session(repaint);
+            if self.sample.is_none() {
+                self.app.ui.windows.start = true;
+                self.app.toast("Could not start the sample project worker", true);
+            }
         }
         self.poll_sample();
         self.app.logic(ctx, frame);

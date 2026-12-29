@@ -264,6 +264,15 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        // A drop grants temporary access. Retain read access for Recent before the
+        // editor consumes the files, just as for a file opened via a Want.
+        for file in &input.dropped_files {
+            if let Some(uri) = winit::platform::ohos::drag_drop::file_uri(file.path())
+                && let Err(error) = self.grants.persist(&[uri], false)
+            {
+                log::warn!("Could not retain read access to dropped presentation: {error}");
+            }
+        }
         self.app.raw_input_hook(ctx, input);
     }
 
